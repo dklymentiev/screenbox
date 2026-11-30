@@ -1,4 +1,4 @@
-"""Screenbox MCP tools -- 17 tools organized by function."""
+"""Screenbox MCP tools -- 23 tools organized by function."""
 
 
 import logging

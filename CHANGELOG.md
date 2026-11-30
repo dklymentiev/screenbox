@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Docs
+- **Tool count corrected** -- the README said 21 MCP tools and listed 19; the server registers 23. The two wait tools (`desktop_wait_stable`, `desktop_wait_change`) and the two beta recipe tools (`desktop_recipes`, `desktop_replay`) now have their own tables.
+
 ## 0.16.1 (2026-11-12) -- Input reliability
 
 ### Dashboard

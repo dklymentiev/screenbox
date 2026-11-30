@@ -233,7 +233,7 @@ SCREENBOX_LLM_KEY=sk-...
 
 ## MCP Tools
 
-Screenbox exposes 21 MCP tools: 8 core, 4 dispatchers, 4 knowledge, 2 system, and 1 debug tool.
+Screenbox exposes 23 MCP tools: 8 core, 4 dispatchers, 4 knowledge, 2 system, 2 wait, 1 debug, and 2 beta recipe tools.
 
 ### Core Tools (8)
 
@@ -282,6 +282,20 @@ Debug tools are for advanced automation and accessibility inspection. Normal age
 |------|-------------|
 | `screenbox_info` | Architecture, config, and running desktops overview |
 | `screenbox_logs` | Read action history for a desktop session |
+
+### Wait Tools (2)
+
+| Tool | Description |
+|------|-------------|
+| `desktop_wait_stable` | Wait until a screen region stops changing (after a click, a dialog, a page load) |
+| `desktop_wait_change` | Wait until something changes in a screen region (a dialog, a notification, new content) |
+
+### Recipe Tools (2, beta)
+
+| Tool | Description |
+|------|-------------|
+| `desktop_recipes` | List saved YAML recipes in `~/.screenbox/recipes/` |
+| `desktop_replay` | Run a saved recipe step by step, without an LLM |
 
 ### Workflow: screenshot -> look -> click
 

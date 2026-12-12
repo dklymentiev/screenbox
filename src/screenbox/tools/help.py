@@ -30,7 +30,7 @@ def register(mcp, get_desktop, get_manager, log_action, app_catalog):
                  "why": "Accurate coordinates from OCR, no guessing"},
                 {"level": 4, "method": "Chrome semantics",
                  "when": "Web page elements in Chrome",
-                 "tools": ["desktop_chrome(action=page_map/eval/click)"],
+                 "tools": ["desktop_chrome(action=page_map/real_click/type)"],
                  "why": "DOM-level precision for web content"},
             ],
             "batch": "Use desktop_batch when confident in a sequence (type+Tab+type+Enter etc.)",

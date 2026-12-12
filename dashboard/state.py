@@ -179,9 +179,8 @@ def get_desktops():
         ov = get_override(d["id"], docker_state=d["state"])
         if ov:
             d["state"] = ov
-    # running without screenshot = starting
-    with _screenshot_lock:
-        for d in desktops:
-            if d["state"] == "running" and d["id"] not in _screenshot_cache:
-                d["state"] = "starting"
+    # A running desktop is shown as running. It used to read "starting" until the screenshot
+    # loop (every 15 s, only while someone watches) had fetched a picture, so every page load
+    # showed spinners for 15-40 s; the tiles are live VNC and need no screenshot. A freshly
+    # created desktop still shows "starting" through its transition override.
     return desktops

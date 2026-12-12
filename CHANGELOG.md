@@ -1,6 +1,87 @@
 # Changelog
 
-## Unreleased
+## 0.17.0 -- No CDP, real input, fewer agent steps
+
+### Browser: Operator 3.3 extension, no CDP
+- **The desktop browser runs without a debugging port.** Chromium starts with no `--remote-debugging-port`, and no action uses the DevTools protocol. Sites that detect CDP no longer see it.
+- **The browser extension is Operator 3.3** (vendored in `docker/extension`, desktop mode). It only reads pages and manages tabs. Every click and keystroke is real input through xdotool, aimed at the screen points the extension reports.
+- **Agents are told what is on the page.**
+  - Replies carry `modal` and `modalNote` when a window is open over the page, and `dialogs` when a browser alert or confirm was answered.
+  - `page_map` shows an open dialog on its own and leaves out elements off screen; `kept` and `dropped` say what was removed.
+- **Password values never leave the page** through any read.
+- **Removed actions answer with what to use instead.** These are `eval`, `dom`, `pdf`, the cookie actions, `console_*`, `network`, `emulate`, `geolocation` and `ssl_errors`. The old extension's broken cookie actions were among them.
+
+### Fewer steps for agents
+- **`real_click` reports what changed on the page.** The reply has the new address, title and text, and the new controls with their `page_map` numbers, so the next step needs no extra read.
+  - It returns as soon as the page holds still, about 0.25 s when nothing happens, instead of after a fixed wait.
+  - By text it scrolls a page that loads more until the item appears.
+- **`type(selector, text)`** clicks the field and types with real keystrokes.
+- **`search(text)`** answers with the page lines that hold the text, a table row for example.
+- **`attach(path, selector | text)`** puts a desktop file into a page's file field through the file chooser.
+- **`page_read` keeps table cells apart and reads the full length; `page_info` is a few numbers.**
+- **`desktop_chrome screenshot`** is cut from the screen capture: 0.7 s instead of about 15 s.
+- **`desktop_screenshot` answers an unchanged screen in one line,** never twice in a row. Its guidance is one line, and recent actions come only with an agent's first screenshot.
+- **Shorter server instructions and tool texts**, about 9.4k tokens on connect instead of 11.2k. Browser pages go through `desktop_chrome`; screenshot, look and click are for other windows.
+
+### Reliability
+- **Logins survive browser and desktop restarts.**
+  - Chromium exits on SIGTERM without writing the cookies still in memory. `close-chrome.sh` now closes the browser through its windows. The container stop backs up the profile after that, and a start restores a backup file only when the profile's own file is missing or damaged.
+  - Menu and desktop icons start the browser like the scripts do.
+- **File upload works behind the Docker socket proxy.** The proxy refuses `docker cp`, so the file is sent in base64 chunks through `docker exec`.
+- **`navigate` waits until the tab has left the old page; `wait_for` keeps trying while a page is loading.**
+- **Extension errors are not retried into a second timeout.**
+- **The desktop extension's cached service worker is cleared in every browser profile at start.**
+
+### Safety
+- **No bulk destroy.**
+  - A locked desktop is refused, at most 2 destroys run per minute, and every refusal is logged.
+  - The test suite never adopts or destroys real desktops.
+- **Desktop DNS is configurable** (`SCREENBOX_DESKTOP_DNS` or `desktop_dns`). Default unchanged: `8.8.8.8,1.1.1.1`. Put a LAN resolver first when desktops must reach names on the host's network.
+
+### Security (release review)
+- **Each desktop has its own Docker network.** Its only other members are the MCP server and the dashboard. Before, every desktop shared a network with the Docker socket proxy (no auth; it can create containers, i.e. root on the host), the dashboard and every other desktop (VNC without a password, ws-bridge, RDP). Desktops are also off Docker's default bridge.
+- **The Docker socket proxy is reachable only from the MCP server** (internal network `docker-proxy`). It now also allows creating desktop networks and removing `screenbox-net-*` ones, and its list rules accept a query string (filtered lists were refused).
+- **A desktop mounts only its own data folder** (`desktops/<id>`, by volume subpath, Docker API 1.45+), not the whole data volume with the registry and other desktops' files. Older engines refuse to create desktops unless `unsafe_full_data_mount: true` is set.
+- **The dashboard refuses requests from desktop networks,** before auth: in `auto` mode it handed a session cookie with the API token to any visit. Until the MCP server reports the desktop networks, only loopback is served. The published port still works when Docker delivers it on a desktop network (it comes from the network's gateway, the host).
+- **Operator: `config.json` is no longer web-accessible.** Any page could read the bridge token from `chrome-extension://<id>/config.json`.
+- **Paste:** at most 10 000 characters; the text goes through an environment variable, not a command line (`ps` showed it); typing runs off the event loop; errors never echo the text.
+- **`delete_data` validates the desktop id** (an id like `../..` reached outside `desktops/`). The dashboard's storage delete goes through the MCP server, with its lock and rate checks.
+- **Destroy and stop give the desktop 30 s** (`docker stop -t 30`) to close the browser and back up its profile; destroy used to kill it at once. Profile backups are written to a temp file and moved into place, and the root-run restore skips symlinks.
+- **ws-bridge no longer logs the path of a rejected connection** (it carried the token).
+- **`upgrade-desktops.py` relocks a locked desktop whatever happens** between unlock and lock.
+- **The MCP endpoint needs a key on every request** (`SCREENBOX_REQUIRE_AUTH`, default true). Anonymous calls used to pass: over the network the caller fell back to the server's own user name. Registering agents, unlocking and reloading are admin-only; every `desktop_manage` action on a desktop checks it is not assigned to another agent; acquire, release and heartbeat work only for the caller; an MCP `login` no longer becomes every client's identity. Desktop ids and profile names are never paths. API keys are compared in constant time.
+- **ws-bridge:** the server gives each new desktop its token and presents it as controller; web-page origins are refused; each reply goes only to the controller that asked.
+- **Dashboard:** the browser cookie is a session id, not the API token; `Host` must be loopback or listed in `SCREENBOX_DASHBOARD_HOSTS` (DNS rebinding); `token` is the default auth mode (`auto` only behind a login).
+- **Docker socket proxy policy:** container actions only on desktops (never the server, the proxy or the dashboard); `create` only with a desktop name, a screenbox image and no privileged mode, capabilities, devices, host namespaces or host mounts; no privileged exec.
+- **No root paths for the desktop user:** package names restored at start are checked (and `--` ends the apt options); the profile restore and file uploads run as the desktop user.
+- **SECURITY.md** describes what is enforced, and lists the known limits.
+- **Profiles:** the city-specific Windows workstation profile is gone; `windows-workstation.json` is the same machine.
+- **Logs never hold keys:** API keys, session and share tokens are scrubbed from every log entry; the server's own logs (`system`, `events`) are admin-only.
+- **Recordings list** shows only the recorder's own file names and regular files, built without HTML: a desktop could plant a file name that ran script in the dashboard.
+- **Knowledge targets are slugs,** not paths.
+- **Docker proxy refuses JSON with a key repeated in another case** (Docker keeps the last match).
+- **Ownership:** `create` does not hand an existing unowned desktop to the caller; `smart_acquire` takes only desktops not assigned to another agent; `--http` and `--sse` always run behind authentication; knowledge session ids are not paths.
+- **Docker proxy policy reads JSON keys in any case** (Docker accepts `hostconfig` as well as `HostConfig`; a lower-case body created a privileged container). It also refuses volume driver options (a bind of a host path), mounts of non-screenbox volumes, ports published beyond loopback and foreign network modes.
+- **A desktop leased by another agent is refused** to `desktop_manage` actions too (destroy, share, restore, pause).
+- **Typed and clipboard text never reaches the logs**, in any tool (`type_text` logged it in full).
+- **Snapshot encryption works:** the server image has `age`; with encryption on, a failed encryption saves nothing instead of a plaintext snapshot.
+- **Snapshot restore works behind the socket proxy** (it needed exec with stdin, which the proxy refuses): the snapshot is uploaded as a file and extracted by the desktop user.
+- **Dashboard escapes the desktop fields agents set** (image, resolution, agent name); image names are checked on create.
+- **`pytest tests/` passes on a clean machine:** the Docker tests are opt-in (`--integration`).
+- **A new desktop never takes over the default route of the server or the dashboard** (`--gw-priority -1`): it moved their published ports for a few seconds on every create.
+- **Root-run steps in a desktop** no longer touch what its user controls: system scripts are root-owned, the keyring folder is made by the user, snapshot restore extracts as the user, `install` takes package names only.
+- Existing desktops get the isolation when recreated (`scripts/upgrade-desktops.py`); until then they keep the shared network, without the socket proxy on it. A local `docker-compose.override.yml` that sets the proxy's or the server's `networks` must keep the server on `docker-proxy`.
+
+### Dashboard
+- **Live tiles appear about 1 s after a page load,** and reconnect to a re-rendered tile.
+- **Paste.** A clipboard button in the open desktop's header, and a "Paste" pill on the fullscreen view, type the local clipboard into the desktop where its cursor is (passwords too). The text is not logged.
+- **The fullscreen view's controls are readable pills, and tile names have room.**
+
+### Upgrading
+- **New `scripts/upgrade-desktops.py`** recreates desktops on the new image one at a time.
+  - It keeps each desktop's settings and home volume, and relocks locked ones.
+  - It checks each desktop and stops at the first failure.
+  - The README's "Upgrading" section covers the backup, the update and the rollback.
 
 ### Docs
 - **Tool count corrected** -- the README said 21 MCP tools and listed 19; the server registers 23. The two wait tools (`desktop_wait_stable`, `desktop_wait_change`) and the two beta recipe tools (`desktop_recipes`, `desktop_replay`) now have their own tables.

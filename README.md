@@ -125,7 +125,8 @@ via header or `?token=` URL param to skip the login step.
 }
 ```
 
-**Option B -- token in URL (works with any MCP client):**
+**Option B -- token in URL (for clients that cannot send headers).** Prefer Option A: a URL is easier
+to leak (shell history, client configs). Screenbox redacts it from its own access log.
 
 ```json
 {
@@ -197,7 +198,7 @@ See [SECURITY.md](SECURITY.md) for vulnerability reporting and detailed security
 ## Features
 
 - **MCP-native** -- works with Claude Desktop, Claude Code, Cursor, or any MCP client
-- **Real Chromium** -- not headless, not Playwright. A real browser with DevTools and extensions
+- **Real Chromium** -- not headless, not Playwright, no debugging port. A read-only extension tells the agent what is on the page; clicks and typing are real mouse and keyboard input
 - **Fully isolated** -- each desktop is an isolated Docker container. No bind mounts, no host access
 - **Snapshots** -- save and restore desktop state (files, sessions) on demand
 - **Observable** -- watch agents work live via RDP or VNC
@@ -254,7 +255,7 @@ Each dispatcher consolidates related actions behind a single `action` parameter:
 
 | Tool | Actions |
 |------|---------|
-| `desktop_chrome` | `navigate`, `page_map`, `page_read`, `view_read`, `cursor_read`, `eval`, `tabs`, `new_tab`, `close_tab`, `switch_tab`, `back`, `forward`, `wait_for`, `screenshot`, `search`, `extract`, `dom`, `page_info`, `cookies`, `set_cookies`, `clear_cookies`, `pdf`, `click`, `type`, `performance`, `network`, `console_start`, `console_stop`, `console_get`, `ready`, `ssl_errors`, `emulate`, `geolocation` |
+| `desktop_chrome` | `page_map`, `page_read`, `view_read`, `content`, `cursor_read`, `page_info`, `screenshot`, `real_click`, `type`, `click`, `attach`, `search`, `back`, `forward`, `navigate`, `tabs`, `new_tab`, `close_tab`, `switch_tab`, `wait_for`, `ready` |
 | `desktop_window` | `list`, `activate`, `minimize`, `maximize`, `restore`, `resize`, `move`, `close`, `show_desktop` |
 | `desktop_file` | `upload`, `download`, `list`, `upload_tar` |
 | `desktop_manage` | `create`, `destroy`, `list`, `status`, `pause`, `resume`, `acquire`, `release`, `smart_acquire`, `heartbeat`, `health`, `snapshot_save`, `snapshot_restore`, `snapshot_list`, `clipboard_get`, `clipboard_set`, `grid_on`, `grid_off`, `overlay`, `install`, `uninstall`, `app_launch`, `proc_list`, `proc_kill`, `scroll`, `drag`, `mouse_move`, `mouse_down`, `mouse_up`, `right_click`, `wait_window`, `wait_idle` |
@@ -346,14 +347,13 @@ Screenbox MCP Server (Python, docker.sock)
     |       +-- State from MCP SSE events
     |       +-- Screenshots from MCP API
     |
-    +-- Desktop 1: Xvnc + xrdp + Chromium + CDP extension
+    +-- Desktop 1: Xvnc + xrdp + Chromium + Operator extension (read-only)
     +-- Desktop 2: ...
     +-- Desktop N: ...
             |
             +-- xrdp (port 3389) -- RDP viewer
             +-- Xvnc (port 5900) -- VNC protocol
-            +-- Chrome CDP (port 9222) -- semantics, navigate, eval
-            +-- WS bridge (port 8765) -- extension communication
+            +-- WS bridge (port 8765) -- extension communication (page reads, tabs)
 ```
 
 ## Data & Isolation
@@ -465,15 +465,62 @@ For reverse proxy setups, see the [Docker Compose documentation](https://docs.do
 
 ## Upgrading
 
+An upgrade has two parts: the services (MCP server, dashboard, socket proxy) and the desktops.
+`setup.sh` does the first; desktops keep running on the old image until each one is recreated.
+
+**What a desktop keeps and loses.** Its home (`/home/screenbox`: files, browser profile,
+logins, bookmarks, saved passwords) is a Docker volume, `screenbox-<id>-home`, which survives
+destroy. Recreating a desktop keeps all of it. Lost: open windows and tabs, running programs,
+`/tmp`, and packages installed by hand outside the app catalog (catalog apps are reinstalled at
+start). RDP/VNC host ports may change; the dashboard follows them.
+
+**1. Back up** (on the Docker host; keeps the old images for a rollback):
+
+```bash
+stamp=$(date +%Y%m%d)
+docker tag screenbox:latest screenbox:pre-upgrade-$stamp
+docker tag screenbox-screenbox-mcp:latest screenbox-screenbox-mcp:pre-upgrade-$stamp
+docker tag screenbox-screenbox-dashboard:latest screenbox-screenbox-dashboard:pre-upgrade-$stamp
+mkdir -p ~/screenbox-home-backup-$stamp
+for v in $(docker volume ls -q | grep -E '^screenbox-.*-home$'); do
+  docker run --rm -v "$v":/h:ro -v ~/screenbox-home-backup-$stamp:/out screenbox:latest \
+    tar czf /out/$v.tgz --exclude=./.cache -C /h .
+done
+```
+
+**2. Update the services:**
+
 ```bash
 git pull
-./setup.sh
+./setup.sh          # rebuilds all images, restarts the MCP server and the dashboard
 ```
 
-`setup.sh` detects update vs first install automatically. On update it rebuilds all images, restarts services, and tells you to recreate desktops.
+**3. Recreate the desktops** with `scripts/upgrade-desktops.py`, run inside the MCP container.
+It does them one at a time, unlocked ones first; keeps each desktop's id, label, profile,
+resolution and home volume; unlocks a locked desktop only for its own recreate and locks it
+again with the same reason; and checks each new desktop (running, browser extension connected,
+no browser debugging port, the same number of browser cookies as before). It stops at the first
+desktop that fails and says which and why; the rest are left untouched.
 
-After update, recreate desktops (old containers use old image) via dashboard UI or API.
+```bash
+docker exec -i screenbox-screenbox-mcp-1 python3 - --dry-run < scripts/upgrade-desktops.py   # the plan
+docker exec -i screenbox-screenbox-mcp-1 python3 - < scripts/upgrade-desktops.py             # all desktops
+docker exec -i screenbox-screenbox-mcp-1 python3 - --only work-1,work-2 < scripts/upgrade-desktops.py
 ```
+
+The destroy guard allows two destroys a minute, so expect about 40 s a desktop. Registry and
+desktop settings are backed up to `/data/screenbox/backups/upgrade-<time>/` before anything
+changes. Only running desktops are listed; start paused or stopped ones first if they should
+move too.
+
+**If it stops.** The message names the desktop. Its home volume is intact: create it again with
+`desktop_manage(action="create", desktop_id=..., resolution=..., profile=...)` (the values are
+in the backup's `meta.json`), then run the script again with `--only` for the remaining ones.
+
+**Rollback.** Tag the `pre-upgrade-<stamp>` images back to `latest`, run
+`docker compose up -d --no-build`, and run the script again: the desktops are recreated on the
+old image, with their homes. A home volume itself can be restored from its `.tgz` with the same
+`docker run ... tar xzf` the other way round, with the desktop destroyed.
 
 Old Docker images are preserved (untagged as `<none>`). Only `docker image prune` removes them.
 

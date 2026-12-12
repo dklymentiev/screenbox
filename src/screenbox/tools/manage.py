@@ -2,6 +2,7 @@
 import hashlib
 import importlib
 import json
+import re
 import logging
 import os
 import shlex
@@ -114,8 +115,11 @@ def register(mcp, get_desktop, get_manager, log_action, app_catalog):
             packages = [shlex.quote(p) for p in catalog_entry["packages"]]
             cmd = "apt-get update -qq && apt-get install -y --no-install-recommends " + " ".join(packages)
         else:
-            # Direct apt package name -- sanitize user input
-            cmd = "apt-get update -qq && apt-get install -y --no-install-recommends " + shlex.quote(app)
+            # A Debian package name only: not a path (a local .deb runs its scripts as root) and
+            # not an option (-oDPkg::Pre-Invoke=...). `--` ends apt's options anyway.
+            if not re.match(r"^[a-z0-9][a-z0-9+.-]{0,99}$", app or ""):
+                return json.dumps({"error": f"Not a package name: {app!r}"})
+            cmd = "apt-get update -qq && apt-get install -y --no-install-recommends -- " + shlex.quote(app)
 
         # Run as root inside container
         result = mgr.exec(
@@ -142,13 +146,15 @@ def register(mcp, get_desktop, get_manager, log_action, app_catalog):
                 pkgs = " ".join(catalog_entry.get("packages", [app]))
             else:
                 pkgs = app
+            # Names as arguments, never in the script; as the user, whose file it is.
             mgr.exec(desktop_id, [
                 "bash", "-c",
-                f'mkdir -p /home/screenbox/.screenbox && '
-                f'for p in {pkgs}; do '
-                f'grep -qxF "$p" /home/screenbox/.screenbox/installed-packages.txt 2>/dev/null || '
-                f'echo "$p" >> /home/screenbox/.screenbox/installed-packages.txt; done'
-            ], timeout=5, user="root")
+                'mkdir -p /home/screenbox/.screenbox && '
+                'for p in "$@"; do '
+                'grep -qxF "$p" /home/screenbox/.screenbox/installed-packages.txt 2>/dev/null || '
+                'echo "$p" >> /home/screenbox/.screenbox/installed-packages.txt; done',
+                "_", *pkgs.split()
+            ], timeout=5, user="screenbox")
         log_action(desktop_id, "desktop_install", {"app": app}, out, t0)
         return json.dumps(out, indent=2)
 
@@ -240,7 +246,7 @@ def register(mcp, get_desktop, get_manager, log_action, app_catalog):
         """Desktop lifecycle, snapshots, and misc operations.
 
         Auth (register once, login per session):
-          register(agent_id, label?) -- register new agent, returns api_key (save it!)
+          register(agent_id, label?) -- admin: register an agent, returns its api_key (save it!)
           login(agent_id, text=api_key) -- authenticate, returns session_token + assigned desktops
           logout -- end current session
           whoami -- show current auth status and assigned desktops
@@ -290,33 +296,13 @@ def register(mcp, get_desktop, get_manager, log_action, app_catalog):
           reload
 
         Args:
-            desktop_id: Desktop ID (required for most actions)
-            action: Action to perform
-            label: For create/snapshot_save
             url: Initial URL for create
             resolution: "WIDTHxHEIGHT" for create
             image: Docker image for create (e.g. "screenbox:mate", "screenbox:xfce"). Default: config
             confirm: Required for destroy -- must be True. Protects against accidental deletion.
-            save_snapshot: For destroy (default True)
-            agent_id: For acquire/release/heartbeat
-            snapshot_name: For snapshot_restore
-            text: For clipboard_set
-            cell_size: For grid_on (default 200)
-            app: For install/uninstall/app_launch
             app_args: Extra args for app_launch
             wait_ms: Window wait for app_launch (default 2000)
-            pid: For proc_kill
-            proc_name: For proc_kill (alternative to pid)
             signal: For proc_kill (default 15=TERM)
-            sort: For proc_list (mem/cpu/pid)
-            direction: For scroll (up/down/left/right)
-            amount: For scroll (default 3)
-            x: For drag/mouse_move/mouse_down/mouse_up/right_click
-            y: For drag/mouse_move/mouse_down/mouse_up/right_click
-            x2: End X for drag
-            y2: End Y for drag
-            button: For drag/mouse_down/mouse_up (default 1)
-            timeout_ms: For wait_window/wait_idle
             title: Window title for wait_window
             threshold_ms: Stability threshold for wait_idle (default 500)
         """
@@ -336,9 +322,48 @@ def register(mcp, get_desktop, get_manager, log_action, app_catalog):
         intent = intent or ""
         step = step or ""
 
+        # A desktop id and a profile name end up in paths (recordings, profiles): never "../".
+        if desktop_id:
+            from ..manager import _validate_desktop_id
+            try:
+                _validate_desktop_id(desktop_id)
+            except ValueError as e:
+                return json.dumps({"error": str(e)})
+        if profile and not __import__("re").match(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$", profile):
+            return json.dumps({"error": f"Invalid profile name {profile!r}"})
+        # A Docker image reference, nothing else: the name is shown in the dashboard.
+        if image and not __import__("re").match(r"^[a-z0-9][a-z0-9._/-]{0,127}(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?$", image):
+            return json.dumps({"error": f"Invalid image name {image!r}"})
+
+        # --- Who is calling, and may they touch this desktop ---
+        from ..globals import guard as _g
+        from ..request_context import get_current_agent as _cur_agent, get_current_role as _cur_role
+        _network = os.environ.get("SCREENBOX_TRANSPORT", "stdio") != "stdio"
+        me = _cur_agent() or (None if _network else _g.current_agent)
+        admin = _cur_role() == "admin"
+        if action in ("register", "reload", "unlock") and not admin:
+            return json.dumps({"error": f"'{action}' is admin-only."})
+        if not admin and action in ("acquire", "smart_acquire", "release", "heartbeat"):
+            if agent_id and me and agent_id != me:
+                return json.dumps({"error": f"'{action}' works only for yourself ('{me}'), not '{agent_id}'."})
+            agent_id = agent_id or (me or "")
+        if not admin and action not in ("register", "login", "logout", "whoami", "create", "list",
+                                        "status", "reload", "smart_acquire"):
+            if not me:
+                return json.dumps({"error": f"Authentication required for '{action}'. "
+                                            "Send your API key with every request."})
+            if desktop_id:
+                try:
+                    _g.check_desktop_access(me, desktop_id)
+                    # ...and not leased by another agent (destroy, share and restore ignored leases)
+                    from ..globals import authorize_desktop as _authorize
+                    _authorize(desktop_id)
+                except ValueError as e:
+                    return json.dumps({"error": str(e), "desktop_id": desktop_id})
+
         # --- Agent Auth (unified with HTTP API) ---
         if action == "register":
-            # Register new agent (admin-only via MCP)
+            # Register new agent (admin-only, checked above)
             from ..globals import registry as _reg
             if not agent_id:
                 return json.dumps({"error": "register requires agent_id"})
@@ -360,8 +385,11 @@ def register(mcp, get_desktop, get_manager, log_action, app_catalog):
             token = _guard.authenticate(agent_id, text)
             if not token:
                 return json.dumps({"error": "Invalid credentials or agent suspended"})
-            # Set MCP connection-level session
-            _guard.set_session(agent_id, token)
+            # stdio: one client, so the login is its identity. Over the network one guard serves
+            # every client: a login there would become everyone's identity. The key sent with
+            # each request is the identity instead.
+            if not _network:
+                _guard.set_session(agent_id, token)
             desktops = _reg.get_agent_desktops(agent_id)
             result = {
                 "logged_in": True,
@@ -388,7 +416,18 @@ def register(mcp, get_desktop, get_manager, log_action, app_catalog):
         elif action == "create":
             from ..globals import guard as _guard
             try:
-                _guard.check_desktop_create(_guard.current_agent)
+                # The caller, not the process-wide session (always empty over the network, so
+                # registered agents could never create).
+                _guard.check_desktop_create(me)
+                # Re-creating an id reuses its home volume and snapshots: not someone else's.
+                if desktop_id and not admin:
+                    _guard.check_desktop_access(me, desktop_id)
+                    # ...and an existing desktop nobody owns is not handed to the first agent
+                    # that names it (create used to assign it to the caller).
+                    from ..globals import registry as _reg_c
+                    if mgr.get(desktop_id) and _reg_c.get_assignment(desktop_id) != me:
+                        raise ValueError(f"Desktop '{desktop_id}' exists and is not yours: choose "
+                                         "another id, or ask an admin to assign it.")
             except ValueError as e:
                 return json.dumps({"error": str(e)})
             if not desktop_id:
@@ -441,7 +480,11 @@ def register(mcp, get_desktop, get_manager, log_action, app_catalog):
                     "This will remove the container (data in named volume is preserved). "
                     "Please confirm with the user before proceeding."
                 })
-            ok = mgr.destroy(desktop_id, auto_snapshot=save_snapshot)
+            from ..manager import DestroyRefused
+            try:
+                ok = mgr.destroy(desktop_id, auto_snapshot=save_snapshot)
+            except DestroyRefused as e:
+                return json.dumps({"error": str(e), "destroyed": False, "desktop_id": desktop_id})
             # Check if snapshot actually saved (not just requested)
             snap_dir = mgr.config.snapshot_dir(desktop_id)
             snap_exists = any(snap_dir.glob("*auto-before-destroy*")) if snap_dir.exists() else False
@@ -489,7 +532,13 @@ def register(mcp, get_desktop, get_manager, log_action, app_catalog):
         elif action == "smart_acquire":
             if not agent_id:
                 return json.dumps({"error": "smart_acquire requires agent_id"})
-            result = mgr.smart_acquire(agent_id, desktop_id=desktop_id or None)
+            from ..globals import registry as _reg_sa
+            if admin:
+                result = mgr.smart_acquire(agent_id, desktop_id=desktop_id or None)
+            else:
+                result = mgr.smart_acquire(
+                    agent_id, desktop_id=desktop_id or None,
+                    allowed=lambda did: _reg_sa.get_assignment(did) in (None, me))
         elif action == "release":
             ok = mgr.release(desktop_id, agent_id or None)
             result = {"released": ok, "desktop_id": desktop_id}

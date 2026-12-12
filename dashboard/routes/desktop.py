@@ -14,7 +14,7 @@ from state import (
     get_desktops, set_override, emit_state_change,
 )
 from docker_helpers import (
-    _get_system_stats, _list_storage, _delete_storage,
+    _get_system_stats, _list_storage,
 )
 import mcp_client
 
@@ -121,8 +121,10 @@ async def handle_api_storage_delete(request: web.Request) -> web.Response:
     desktop_id = body.get("id", "").strip()
     if not desktop_id or not _VALID_ID.match(desktop_id):
         return web.json_response({"error": "Invalid ID"}, status=400)
-    result = await asyncio.to_thread(_delete_storage, desktop_id)
-    status = 200 if result.get("ok") else 400
+    # Through the MCP server: it checks locks and the destroy rate, like every other delete.
+    result, status = await mcp_client.mcp_post("/api/desktop/delete-data", {"id": desktop_id})
+    if isinstance(result, dict) and result.get("deleted") is not None and "ok" not in result:
+        result["ok"] = bool(result.get("deleted"))
     return web.json_response(result, status=status)
 
 

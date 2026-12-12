@@ -416,12 +416,12 @@ class TestDesktop:
         assert "super+d" in cmd
 
     def test_navigate_extension_fallback(self, desktop, mock_manager):
-        """Test that navigate falls back to xdotool when extension fails."""
+        """Test that navigate falls back to typing in the address bar when the extension fails."""
         # navigate checks the browser runs (pgrep) before the fallback, so the shell answers with a pid
         mock_manager.exec.return_value = MagicMock(returncode=0, stdout=b"4242\n", stderr=b"")
         # Extension will fail (no real WS server)
         result = desktop.navigate("https://test.com")
-        assert result["method"] == "xdotool"
+        assert result["method"] == "address bar"
         assert result["url"] == "https://test.com"
 
     def test_semantics_error(self, desktop):

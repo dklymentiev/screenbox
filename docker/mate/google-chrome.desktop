@@ -2,7 +2,7 @@
 Version=1.0
 Name=Chromium
 Comment=Access the Internet
-Exec=/usr/bin/chromium --no-first-run --disable-sync --disable-default-apps --disable-gpu %U
+Exec=/opt/screenbox/bin/open-chrome.sh %U
 StartupNotify=true
 Terminal=false
 Icon=chromium

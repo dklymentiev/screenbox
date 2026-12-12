@@ -161,25 +161,39 @@ class FindMixin:
         cond_value = cond_value.strip()
 
         if cond_type == "selector":
-            # Use extension waitFor
-            try:
-                result = self._ext_cmd("waitFor", {
-                    "selector": cond_value, "timeout": timeout_ms
-                })
-                return {
-                    "found": result.get("found", result.get("success", False)),
-                    "elapsed_ms": int((time.time() - start) * 1000),
-                }
-            except Exception as e:
-                return {"found": False, "error": str(e)}
+            # Extension waitFor. While the tab is between pages (still on about:blank, or the
+            # old document is being torn down) the call is refused; that is not an answer, so
+            # ask again until the time is up.
+            transient = ("browser or extension page", "Frame with ID", "was removed",
+                         "No tab", "Cannot access", "is not answering")
+            last_err = ""
+            while True:
+                left = timeout_ms - int((time.time() - start) * 1000)
+                if left <= 0:
+                    return {"found": False, "elapsed_ms": int((time.time() - start) * 1000),
+                            **({"error": last_err} if last_err else {})}
+                try:
+                    result = self._ext_cmd("waitFor", {"selector": cond_value, "timeout": left},
+                                           timeout=max(15, left // 1000 + 5))
+                    out = {"found": bool(result.get("found", result.get("success", False))),
+                           "elapsed_ms": int((time.time() - start) * 1000)}
+                    for k in ("modal", "modalNote", "dialogs"):
+                        if result.get(k):
+                            out[k] = result[k]
+                    return out
+                except Exception as e:
+                    last_err = str(e)
+                    if not any(t in last_err for t in transient):
+                        return {"found": False, "error": last_err}
+                    time.sleep(0.15)
 
         if cond_type not in ("url", "title"):
             return {"found": False, "error": f"Unknown condition: {cond_type}. Use url:, title:, or selector:"}
 
         while time.time() - start < timeout_s:
             try:
-                info = self._ext_cmd("getPageInfo", timeout=3)
-                value = info.get(cond_type, "")
+                info = self._ext_cmd("getUrl", timeout=3)  # tab data only, nothing runs in the page
+                value = str(info.get(cond_type) or "")
                 if cond_value.lower() in value.lower():
                     return {"found": True, "elapsed_ms": int((time.time() - start) * 1000),
                             "value": value}

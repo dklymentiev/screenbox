@@ -204,10 +204,10 @@ body {
 .tile-id {
   font-size: 13px;
   font-weight: 300;
-  letter-spacing: 3px;
+  letter-spacing: 1.5px;
   text-transform: lowercase;
   color: #c0c6d0;
-  max-width: 120px;
+  max-width: 160px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -223,6 +223,9 @@ body {
   border-radius: 2px;
 }
 .state-running { background: rgba(20,40,80,0.3); color: #8090a8; }
+/* A running tile already says so with the green dot by its name: the badge only took the room
+   the name needs (names were cut to two letters once the Paste button came). */
+.tile-header .tile-state.state-running { display: none; }
 .state-paused { background: rgba(160,150,120,0.12); color: #a09878; }
 .state-stopped { background: rgba(96,104,120,0.12); color: #606878; }
 .state-starting, .state-creating { background: rgba(20,40,80,0.2); color: #8090a8; }
@@ -475,7 +478,7 @@ body {
   color: #404858;
   cursor: pointer;
   font-size: 11px;
-  padding: 2px 6px;
+  padding: 2px 4px;
   border-radius: 2px;
   transition: color 0.15s, background 0.15s;
   font-weight: 400;

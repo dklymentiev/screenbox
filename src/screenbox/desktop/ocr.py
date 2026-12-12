@@ -332,10 +332,12 @@ class OCRMixin:
             gray = 255 - gray
 
         # Debug: save intermediate images
-        debug_dir = "/tmp/ocr-debug"
-        _os.makedirs(debug_dir, exist_ok=True)
-        crop.save(f"{debug_dir}/1-crop-rgb.jpg", quality=95)
-        Image.fromarray(gray).save(f"{debug_dir}/2-gray-inverted.jpg", quality=95)
+        # Off unless asked for: these are crops of the screen (it may show anything).
+        debug_dir = _os.environ.get("SCREENBOX_OCR_DEBUG_DIR", "")
+        if debug_dir:
+            _os.makedirs(debug_dir, exist_ok=True)
+        debug_dir and crop.save(f"{debug_dir}/1-crop-rgb.jpg", quality=95)
+        debug_dir and Image.fromarray(gray).save(f"{debug_dir}/2-gray-inverted.jpg", quality=95)
 
         # Zoom
         proc = Image.fromarray(gray)
@@ -343,7 +345,7 @@ class OCRMixin:
         if zoom > 1:
             proc = proc.resize((proc.width * zoom, proc.height * zoom), Image.LANCZOS)
 
-        proc.save(f"{debug_dir}/3-zoomed-final.jpg", quality=95)
+        debug_dir and proc.save(f"{debug_dir}/3-zoomed-final.jpg", quality=95)
 
         # OCR with configurable PSM (default 6 = single block)
         def _run_ocr(image, psm_mode):
@@ -390,11 +392,11 @@ class OCRMixin:
                                        cv2.CHAIN_APPROX_SIMPLE)
 
         # Debug: save Sobel pipeline stages
-        Image.fromarray(sobel).save(f"{debug_dir}/4-sobel.jpg", quality=95)
-        Image.fromarray(s_thresh).save(f"{debug_dir}/5-sobel-thresh.jpg", quality=95)
+        debug_dir and Image.fromarray(sobel).save(f"{debug_dir}/4-sobel.jpg", quality=95)
+        debug_dir and Image.fromarray(s_thresh).save(f"{debug_dir}/5-sobel-thresh.jpg", quality=95)
         contour_vis = cv2.cvtColor(zoomed_arr, cv2.COLOR_GRAY2BGR)
         cv2.drawContours(contour_vis, contours, -1, (0, 255, 0), 1)
-        Image.fromarray(contour_vis).save(f"{debug_dir}/6-contours.jpg", quality=95)
+        debug_dir and Image.fromarray(contour_vis).save(f"{debug_dir}/6-contours.jpg", quality=95)
 
         # Collect existing element centers for dedup
         existing = {(e["cx"], e["cy"]) for e in elements}

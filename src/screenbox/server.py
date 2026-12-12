@@ -1,4 +1,5 @@
 """Screenbox MCP Server entry point."""
+import contextlib
 import os
 import sys
 import logging
@@ -80,10 +81,16 @@ def _run_dual(mcp, host: str, port: int):
 
     Uses streamable-http app as primary (has session lifecycle management),
     and mounts SSE transport routes alongside it.
+
+    Includes session GC: a background task periodically terminates idle
+    MCP sessions to prevent unbounded memory growth.
     """
     import anyio
     import uvicorn
     from starlette.applications import Starlette
+
+    from .session_gc import SessionTracker, SessionActivityMiddleware
+    from .globals import config as _config
 
     mcp.settings.host = host
     mcp.settings.port = port
@@ -104,18 +111,45 @@ def _run_dual(mcp, host: str, port: int):
     from .auth_middleware import AgentAuthMiddleware
     from .globals import registry as _registry
 
+    # Session GC: tracks activity and periodically evicts idle sessions
+    tracker = SessionTracker.from_config(_config)
+
+    # Wrap original lifespan to spawn the GC task alongside the session manager
+    original_lifespan = getattr(http_app.router, "lifespan_context", None)
+
+    @contextlib.asynccontextmanager
+    async def lifespan_with_gc(app):
+        if original_lifespan:
+            ctx = original_lifespan(app)
+            await ctx.__aenter__()
+        try:
+            # Session manager's task group is now active.
+            # Spawn GC into it so cancellation on shutdown stops GC too.
+            sm = mcp._session_manager
+            if sm and sm._task_group:
+                sm._task_group.start_soon(tracker.run_gc, sm)
+            yield
+        finally:
+            if original_lifespan:
+                await ctx.__aexit__(None, None, None)
+
     combined = Starlette(
         routes=all_routes,
         debug=mcp.settings.debug,
-        middleware=[Middleware(AgentAuthMiddleware, registry=_registry)],
-        # Copy lifespan from http_app to preserve session manager lifecycle
-        lifespan=http_app.router.lifespan_context if hasattr(http_app.router, 'lifespan_context') else None,
+        middleware=[
+            Middleware(AgentAuthMiddleware, registry=_registry),
+            Middleware(SessionActivityMiddleware, tracker=tracker),
+        ],
+        lifespan=lifespan_with_gc,
     )
 
     log.info("Starting MCP server (dual: streamable-http + sse) on %s:%d", host, port)
     log.info("  /mcp       -> streamable-http")
     log.info("  /sse       -> SSE (legacy)")
     log.info("  /api/*     -> HTTP API")
+
+    from .auth_middleware import RedactTokens
+    logging.getLogger("uvicorn.access").addFilter(RedactTokens())
 
     async def _serve():
         config = uvicorn.Config(
@@ -151,13 +185,15 @@ def main():
         mcp.settings.host = host
         mcp.settings.port = port
 
-    if transport == "both":
+    # Every network transport goes through the app with the auth middleware: --http and --sse
+    # used to call mcp.run() directly, with no authentication at all.
+    if transport in ("sse", "streamable-http", "both"):
+        if transport != "both":
+            log.info("--%s: serving /mcp and /sse together, with authentication",
+                     "http" if transport == "streamable-http" else "sse")
         _run_dual(mcp, host, port)
     else:
-        if transport in ("sse", "streamable-http"):
-            log.info("Starting MCP server (%s) on %s:%d",
-                     transport, mcp.settings.host, mcp.settings.port)
-        mcp.run(transport=transport)
+        mcp.run(transport=transport)  # stdio: one local client
 
 
 if __name__ == "__main__":

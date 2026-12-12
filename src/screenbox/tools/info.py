@@ -73,7 +73,7 @@ def register(mcp, get_desktop, get_manager, log_action, app_catalog):
             "dispatchers": [
                 "desktop_manage(action=create/destroy/list/status/pause/resume/install/...)",
                 "desktop_window(action=list/activate/minimize/maximize/close/resize/move)",
-                "desktop_chrome(action=page_map/eval/click/navigate/...)",
+                "desktop_chrome(action=page_map/real_click/type/navigate/...)",
                 "desktop_file(action=upload/download/list/upload_tar)",
             ],
             "debug": [

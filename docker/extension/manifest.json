@@ -1,15 +1,14 @@
 {
   "manifest_version": 3,
-  "name": "Screenbox",
-  "version": "2.0.1",
-  "description": "Browser control for Screenbox virtual desktops",
-  "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'none'"
-  },
+  "name": "Operator",
+  "version": "3.3.0",
+  "description": "Reads pages and manages tabs for agents. No CDP: acting is real input from outside the browser.",
   "permissions": [
-    "activeTab",
     "tabs",
-    "scripting"
+    "scripting",
+    "webNavigation",
+    "storage",
+    "alarms"
   ],
   "host_permissions": [
     "<all_urls>"
@@ -18,7 +17,7 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "Screenbox"
-  },
-  "web_accessible_resources": []
+    "default_title": "Operator",
+    "default_popup": "popup.html"
+  }
 }

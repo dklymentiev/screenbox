@@ -32,10 +32,25 @@ class TestDesktopInfo:
         assert info.error is None
 
 
+@pytest.fixture(autouse=True)
+def _docker_mounts_volume_folders():
+    # The mocked `docker version` answers no API version; a real engine without volume
+    # subpaths makes create refuse (see test_isolation), which these tests do not cover.
+    # Restore uploads the snapshot as a file (upload_by_exec binds subprocess.run at import).
+    with patch.object(DesktopManager, "_volume_subpath_supported", return_value=True), \
+         patch("screenbox.manager.upload_by_exec", return_value=True):
+        yield
+
+
 class TestDesktopManager:
     @pytest.fixture
     def config(self, tmp_path):
-        return Config(base_dir=tmp_path)
+        c = Config(base_dir=tmp_path)
+        # These tests cover snapshot mechanics, not encryption (no `age` here, and a failed
+        # encryption now saves nothing rather than plaintext).
+        c._data["encrypt_snapshots"] = False
+        c._save()
+        return c
 
     @pytest.fixture
     def manager(self, config):

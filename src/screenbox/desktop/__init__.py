@@ -16,7 +16,7 @@ from typing import Optional
 from ..logger import ActionLogger
 from ..manager import DesktopManager
 
-from .ext_client import ExtensionClient
+from .ext_client import ExtensionClient, ExtensionError
 from .input import InputMixin
 from .ocr import OCRMixin
 from .grid import GridMixin
@@ -95,9 +95,9 @@ class Desktop(
             if self.manager.config.docker_network:
                 from ..manager import CONTAINER_PREFIX
                 host = f"{CONTAINER_PREFIX}{self.desktop_id}"
-                self._ext_client = ExtensionClient(port=8765, host=host)
+                self._ext_client = ExtensionClient(port=8765, host=host, token=getattr(info, "ws_token", None))
             elif info and info.ws_port:
-                self._ext_client = ExtensionClient(info.ws_port)
+                self._ext_client = ExtensionClient(info.ws_port, token=getattr(info, "ws_token", None))
             else:
                 raise RuntimeError("No WS port available for extension")
         return self._ext_client
@@ -109,6 +109,8 @@ class Desktop(
             log.debug("ext_cmd '%s' -> %s:%s (connected=%s)",
                       command, ext.host, ext.port, ext.connected)
             return ext.send_command(command, params or {}, timeout=timeout)
+        except ExtensionError:
+            raise  # the extension answered; the same command gets the same answer
         except Exception as e:
             log.warning("Extension command '%s' failed on %s:%s: %s, retrying...",
                         command,

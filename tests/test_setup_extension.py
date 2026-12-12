@@ -1,130 +1,117 @@
-"""Unit tests for setup-extension.py."""
+"""Tests for docker/setup-extension.py (Operator 3.3) and the no-CDP launch rules."""
 
+import importlib.util
 import json
 import os
-import sys
-import pytest
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DOCKER = ROOT / "docker"
 
 
-# Import the module directly
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "docker"))
+def _load():
+    spec = importlib.util.spec_from_file_location("setup_extension", DOCKER / "setup-extension.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
-class TestChromeExtensionId:
-    def test_deterministic(self):
-        from importlib import import_module
-        mod = import_module("setup-extension")
-        id1 = mod.chrome_extension_id("/home/test/ext")
-        id2 = mod.chrome_extension_id("/home/test/ext")
-        assert id1 == id2
-
-    def test_different_paths_different_ids(self):
-        from importlib import import_module
-        mod = import_module("setup-extension")
-        id1 = mod.chrome_extension_id("/path/a")
-        id2 = mod.chrome_extension_id("/path/b")
-        assert id1 != id2
-
-    def test_32_chars(self):
-        from importlib import import_module
-        mod = import_module("setup-extension")
-        ext_id = mod.chrome_extension_id("/test")
-        assert len(ext_id) == 32
-
-    def test_only_lowercase_a_to_p(self):
-        from importlib import import_module
-        mod = import_module("setup-extension")
-        ext_id = mod.chrome_extension_id("/any/path")
-        for c in ext_id:
-            assert c in "abcdefghijklmnop"
+def test_config_json_for_desktop_mode(tmp_path):
+    mod = _load()
+    cfg = mod.write_config(str(tmp_path), 8765, "tok123")
+    on_disk = json.loads((tmp_path / "config.json").read_text())
+    assert on_disk == cfg
+    assert cfg["wsPath"] == "/extension" and cfg["mode"] == "desktop"
+    assert cfg["wsHost"] == "127.0.0.1" and cfg["wsPort"] == 8765 and cfg["wsToken"] == "tok123"
 
 
-class TestPatchConfigBlock:
-    def test_patches_wsport(self, tmp_path):
-        from importlib import import_module
-        mod = import_module("setup-extension")
-
-        bg_file = tmp_path / "background.js"
-        bg_file.write_text(
-            "// SCREENBOX_CONFIG_START\n"
-            "let wsPort = 8765;\n"
-            "let desktopId = 'default';\n"
-            "// SCREENBOX_CONFIG_END\n"
-            "// rest of code\n"
-        )
-
-        mod.patch_config_block(str(tmp_path), 9999, "screenbox")
-
-        content = bg_file.read_text()
-        assert "let wsPort = 9999;" in content
-        assert "let desktopId = 'screenbox';" in content
-        assert "rest of code" in content
-
-    def test_no_match_no_change(self, tmp_path):
-        from importlib import import_module
-        mod = import_module("setup-extension")
-
-        bg_file = tmp_path / "background.js"
-        original = "// some other js\nlet x = 1;\n"
-        bg_file.write_text(original)
-
-        result = mod.patch_config_block(str(tmp_path), 9999, "screenbox")
-        assert bg_file.read_text() == original
-        assert result is False
-
-    def test_missing_file(self, tmp_path):
-        from importlib import import_module
-        mod = import_module("setup-extension")
-        result = mod.patch_config_block(str(tmp_path), 9999, "screenbox")
-        assert result is False
+def test_old_profile_copy_is_retired(tmp_path):
+    mod = _load()
+    old = tmp_path / "screenbox-extension"
+    old.mkdir()
+    (old / "background.js").write_text("// old")
+    default = tmp_path / "Default"
+    default.mkdir()
+    prefs = {"extensions": {"settings": {
+        "oldid": {"path": str(old), "location": 4},
+        "keep": {"path": "/somewhere/else", "location": 1}}}, "profile": {"name": "x"}}
+    (default / "Preferences").write_text(json.dumps(prefs))
+    removed = mod.retire_old_copy(str(tmp_path))
+    assert removed == ["oldid"]
+    after = json.loads((default / "Preferences").read_text())
+    assert list(after["extensions"]["settings"]) == ["keep"]
+    assert after["profile"] == {"name": "x"}
+    assert not old.exists()
 
 
-class TestSetup:
-    def test_creates_preferences(self, tmp_path):
-        from importlib import import_module
-        mod = import_module("setup-extension")
+def test_unreadable_preferences_left_alone(tmp_path):
+    mod = _load()
+    default = tmp_path / "Default"
+    default.mkdir()
+    (default / "Preferences").write_text("{not json")
+    assert mod.retire_old_copy(str(tmp_path)) == []
+    assert (default / "Preferences").read_text() == "{not json"
 
-        ext_dir = tmp_path / "extension"
-        ext_dir.mkdir()
-        manifest = {
-            "manifest_version": 3,
-            "name": "Test",
-            "version": "1.0",
-            "permissions": ["activeTab"],
-            "host_permissions": ["<all_urls>"],
-            "content_scripts": [{"matches": ["<all_urls>"], "js": ["content.js"]}],
-        }
-        (ext_dir / "manifest.json").write_text(json.dumps(manifest))
-        (ext_dir / "background.js").write_text(
-            "// SCREENBOX_CONFIG_START\n"
-            "let wsPort = 8765;\n"
-            "let desktopId = 'default';\n"
-            "// SCREENBOX_CONFIG_END\n"
-        )
 
-        profile_dir = tmp_path / "chrome-profile"
+def test_no_launch_script_opens_a_debugging_port():
+    for name in ("entrypoint.sh", "entrypoint-mate.sh", "start-chrome.sh"):
+        text = (DOCKER / name).read_text()
+        assert "remote-debugging" not in text, name
+        assert "9222" not in text, name
 
-        # Monkey-patch module globals
-        orig_ext = mod.EXTENSION_SRC
-        orig_profile = mod.PROFILE_DIR
-        mod.EXTENSION_SRC = str(ext_dir)
-        mod.PROFILE_DIR = str(profile_dir)
 
-        try:
-            mod.setup()
+def test_extension_has_no_debugger_permission():
+    manifest = json.loads((DOCKER / "extension" / "manifest.json").read_text())
+    assert "debugger" not in manifest.get("permissions", [])
+    assert manifest["version"].startswith("3.3")
 
-            prefs_file = profile_dir / "Default" / "Preferences"
-            assert prefs_file.exists()
 
-            prefs = json.loads(prefs_file.read_text())
-            settings = prefs["extensions"]["settings"]
-            assert len(settings) == 1
+def test_python_side_has_no_cdp():
+    src = ROOT / "src" / "screenbox"
+    for path in src.rglob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        assert "9222" not in text, path
+        assert not re.search(r"webSocketDebuggerUrl|Runtime\.evaluate", text), path
 
-            ext_id = list(settings.keys())[0]
-            assert len(ext_id) == 32
-            assert settings[ext_id]["location"] == 4
-            assert settings[ext_id]["manifest"]["name"] == "Test"
-            assert prefs["extensions"]["ui"]["developer_mode"] is True
-        finally:
-            mod.EXTENSION_SRC = orig_ext
-            mod.PROFILE_DIR = orig_profile
+
+def test_browser_restart_closes_cleanly_first():
+    """SIGTERM makes Chromium exit without writing pending cookies (bench scenario 4)."""
+    start = (DOCKER / "start-chrome.sh").read_text()
+    code = "\n".join(l for l in start.splitlines() if not l.lstrip().startswith("#"))
+    assert "close-chrome.sh" in code and "pkill" not in code
+    close = (DOCKER / "close-chrome.sh").read_text()
+    assert close.index("wmctrl -ic") < close.index("pkill -TERM")
+
+
+def test_shutdown_closes_the_browser_before_the_backup():
+    ep = (DOCKER / "entrypoint.sh").read_text()
+    body = ep[ep.index("_graceful_shutdown() {"):]
+    assert body.index("close-chrome.sh") < body.index("sqlite3")
+    assert "pkill -TERM -f 'chrome|chromium'" not in ep
+
+
+def test_restore_only_replaces_damaged_files():
+    ep = (DOCKER / "entrypoint.sh").read_text()
+    assert "quick_check" in ep
+    assert 'cp -f "$f" "$target"' not in ep
+
+
+def test_icons_launch_like_the_scripts():
+    entry = (DOCKER / "mate" / "google-chrome.desktop").read_text()
+    assert "Exec=/opt/screenbox/bin/open-chrome.sh" in entry
+    for df in ("Dockerfile", "Dockerfile.mate"):
+        text = (DOCKER / df).read_text()
+        assert "open-chrome.sh" in text and "close-chrome.sh" in text, df
+
+
+def test_worker_cache_cleared_in_every_profile(tmp_path):
+    mod = _load()
+    for prof in ("Default", "Profile 1", "Profile 3"):
+        (tmp_path / prof / "Service Worker" / "ScriptCache").mkdir(parents=True)
+    (tmp_path / "System Profile" / "Service Worker").mkdir(parents=True)
+    cleared = mod.clear_worker_cache(str(tmp_path))
+    assert len(cleared) == 3
+    for prof in ("Default", "Profile 1", "Profile 3"):
+        assert not (tmp_path / prof / "Service Worker").exists()
+    assert (tmp_path / "System Profile" / "Service Worker").exists()

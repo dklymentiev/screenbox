@@ -23,8 +23,10 @@ services:
       dockerfile: proxy/Dockerfile
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+    # Only the MCP server reaches the Docker API. Desktops are on their own networks and must
+    # never reach it (it can create containers, i.e. root on the host).
     networks:
-      - screenbox
+      - docker-proxy
     restart: unless-stopped
     deploy:
       resources:
@@ -51,6 +53,7 @@ services:
       - SCREENBOX_PORT=8080
       - SCREENBOX_BASE_DIR=/data/screenbox
       - SCREENBOX_DOCKER_NETWORK=screenbox_screenbox
+      - SCREENBOX_DESKTOP_DNS=${SCREENBOX_DESKTOP_DNS:-8.8.8.8,1.1.1.1}
       - SCREENBOX_DATA_VOLUME=${COMPOSE_PROJECT_NAME:-screenbox}_screenbox-data
       - SCREENBOX_API_TOKEN=${SCREENBOX_API_TOKEN:?Run ./setup.sh first}
       - DOCKER_HOST=tcp://screenbox-socket-proxy:2375
@@ -59,8 +62,11 @@ services:
       - SCREENBOX_LLM_ENDPOINT=${SCREENBOX_LLM_ENDPOINT:-}
       - SCREENBOX_LLM_MODEL=${SCREENBOX_LLM_MODEL:-}
       - SCREENBOX_LLM_KEY=${SCREENBOX_LLM_KEY:-}
+      # Joined to every desktop network next to this server (it reaches the desktops VNC).
+      - SCREENBOX_DASHBOARD_CONTAINER=screenbox-dashboard
     networks:
       - screenbox
+      - docker-proxy
     restart: unless-stopped
     deploy:
       resources:
@@ -101,6 +107,8 @@ services:
 
 networks:
   screenbox:
+  docker-proxy:
+    internal: true
 
 volumes:
   screenbox-data:

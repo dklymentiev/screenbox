@@ -37,6 +37,12 @@ if [ "$(id -u)" = "0" ]; then
         MISSING=""
         while IFS= read -r pkg; do
             [ -z "$pkg" ] && continue
+            # The file is the desktop user's; this runs as root. Only Debian package names
+            # (an option such as -oDPkg::Pre-Invoke=... would run the user's script as root).
+            if ! printf '%s' "$pkg" | grep -Eq '^[a-z0-9][a-z0-9+.-]{0,99}$'; then
+                echo "[screenbox] Skipping invalid package name in $INSTALLED_PKGS"
+                continue
+            fi
             dpkg -s "$pkg" >/dev/null 2>&1 || MISSING="$MISSING $pkg"
         done < "$INSTALLED_PKGS"
         if [ -n "$MISSING" ]; then
@@ -49,7 +55,7 @@ if [ "$(id -u)" = "0" ]; then
                     sleep 5
                 done
                 apt-get update -qq 2>/dev/null
-                apt-get install -y -qq --no-install-recommends $MISSING 2>/dev/null
+                apt-get install -y -qq --no-install-recommends -- $MISSING 2>/dev/null
                 if [ $? -eq 0 ]; then
                     echo "[screenbox] Package restore complete"
                 else
@@ -62,36 +68,51 @@ if [ "$(id -u)" = "0" ]; then
     # Start gnome-keyring for Chrome cookie encryption persistence.
     # Uses empty password = auto-unlock. Keyring data stored in volume (~/.local/share/keyrings/).
     if command -v gnome-keyring-daemon >/dev/null 2>&1; then
-        mkdir -p /home/screenbox/.local/share/keyrings
-        chown -R screenbox:screenbox /home/screenbox/.local/share/keyrings
+        # As the user: as root, creating it and changing its owner followed any link in the path.
+        gosu screenbox mkdir -p /home/screenbox/.local/share/keyrings
         echo -n "" | gosu screenbox gnome-keyring-daemon --unlock --replace --components=secrets 2>/dev/null &
         sleep 1
     fi
 
-    # Restore browser data from backup (shutdown backup has WAL-checkpointed history/cookies)
+    # Restore browser data from the backup ONLY where the profile's own file is missing or
+    # damaged. Overwriting every time replaced newer cookies and logins with an older copy.
     for profile_dir in /home/screenbox/.config/google-chrome /home/screenbox/.config/chromium; do
         backup_dir="$profile_dir/.screenbox-backup"
-        if [ -d "$backup_dir" ]; then
-            for f in "$backup_dir"/*; do
-                name=$(basename "$f")
-                target="$profile_dir/Default/$name"
-                if [ -f "$f" ]; then
-                    cp -f "$f" "$target" 2>/dev/null
-                    chown screenbox:screenbox "$target" 2>/dev/null
-                fi
-            done
-            # Mark Chrome as cleanly exited so it doesn't wipe restored history
-            python3 -c "
-import json, os
-prefs_path = os.path.join('$profile_dir', 'Default', 'Preferences')
-if os.path.isfile(prefs_path):
-    prefs = json.load(open(prefs_path))
-    prefs.setdefault('profile', {})['exit_type'] = 'Normal'
-    prefs['profile']['exited_cleanly'] = True
-    json.dump(prefs, open(prefs_path, 'w'))
-" 2>/dev/null || true
-            echo "[screenbox] Restored browser data from backup ($profile_dir)"
-        fi
+        [ -d "$backup_dir" ] || continue
+        # As the desktop user: the profile is theirs, and as root a planted link could send the
+        # copy anywhere.
+        gosu screenbox python3 - "$profile_dir" <<'PYRESTORE' 2>/dev/null || true
+import json, os, shutil, sqlite3, sys
+profile = sys.argv[1]
+backup, default = os.path.join(profile, ".screenbox-backup"), os.path.join(profile, "Default")
+def healthy(path, name):
+    if not os.path.isfile(path) or os.path.getsize(path) == 0:
+        return False
+    try:
+        if name in ("Preferences", "Bookmarks"):
+            json.load(open(path))
+            return True
+        c = sqlite3.connect("file:" + path + "?mode=ro", uri=True, timeout=5)
+        ok = c.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+        c.close()
+        return ok
+    except Exception:
+        return False
+restored = []
+for name in sorted(os.listdir(backup)):
+    src, dst = os.path.join(backup, name), os.path.join(default, name)
+    if os.path.islink(src) or os.path.islink(dst):
+        continue  # this runs as root: never follow a link planted in the profile
+    if os.path.isfile(src) and not healthy(dst, name) and healthy(src, name):
+        os.makedirs(default, exist_ok=True)
+        shutil.copy2(src, dst)
+        for extra in ("-journal", "-wal", "-shm"):
+            if os.path.exists(dst + extra):
+                os.remove(dst + extra)
+        restored.append(name)
+if restored:
+    print("[screenbox] Restored damaged or missing browser files from backup (%s): %s" % (profile, ", ".join(restored)))
+PYRESTORE
     done
 
     # Run the rest as screenbox user
@@ -112,8 +133,10 @@ _log_signal() {
 }
 _graceful_shutdown() {
     _log_signal "$1"
-    # Backup browser databases WHILE Chrome is still running
-    # Uses same nolock + sqlite3.backup approach as _browser_backup loop
+    # Close the browser first, the way a person does, so it writes its cookies and logins
+    # (SIGTERM makes Chromium exit without writing them). docker stop waits 10 s in all.
+    /opt/screenbox/bin/close-chrome.sh 6 2>/dev/null || true
+    # Then back up the databases, now complete and not in use.
     python3 -c "
 import sqlite3, shutil, os
 for profile in ['/home/screenbox/.config/google-chrome', '/home/screenbox/.config/chromium']:
@@ -127,28 +150,26 @@ for profile in ['/home/screenbox/.config/google-chrome', '/home/screenbox/.confi
         dst = os.path.join(backup_dir, name)
         try:
             src_conn = sqlite3.connect('file:' + src + '?mode=ro&nolock=1', uri=True, timeout=5)
-            dst_conn = sqlite3.connect(dst)
+            tmp = dst + '.tmp'
+            if os.path.exists(tmp): os.remove(tmp)
+            dst_conn = sqlite3.connect(tmp)
             src_conn.backup(dst_conn)
             if name == 'History':
                 count = dst_conn.execute('SELECT COUNT(*) FROM urls').fetchone()[0]
                 dst_conn.close()
                 src_conn.close()
                 if count == 0:
-                    os.remove(dst)
+                    os.remove(tmp)
                     continue
             else:
                 dst_conn.close()
             src_conn.close()
+            os.replace(tmp, dst)
         except:
-            shutil.copy2(src, dst)
+            shutil.copy2(src, dst + '.tmp')
+            os.replace(dst + '.tmp', dst)
 " 2>/dev/null || true
-    # Now kill Chrome
-    pkill -TERM -f 'chrome|chromium' 2>/dev/null
-    for i in 1 2 3 4 5; do
-        pgrep -f 'chrome|chromium' >/dev/null 2>&1 || break
-        sleep 1
-    done
-    pkill -9 -f 'chrome|chromium' 2>/dev/null || true
+    pkill -9 -x chromium 2>/dev/null; pkill -9 -x chrome 2>/dev/null
     kill $XVNC_PID 2>/dev/null
 }
 trap '_graceful_shutdown SIGTERM' SIGTERM
@@ -270,10 +291,11 @@ xfconf-query -c xfce4-desktop -p /backdrop/screen0/monitorscreen/workspace0/last
 xfconf-query -c xfce4-desktop -p /backdrop/screen0/monitorscreen/workspace0/image-style -s 5 --create --type int 2>/dev/null || true
 xfconf-query -c xfce4-desktop -p /backdrop/screen0/monitorscreen/workspace0/color-style -s 0 2>/dev/null || true
 
-# Ensure desktop shortcuts exist (may be missing if Desktop is bind-mounted)
+# Desktop shortcuts: always the image's current version. Home is a volume, so an icon written
+# by an older image (bare chromium, no extension) would otherwise stay forever.
 mkdir -p "$HOME/Desktop"
 for f in chromium-browser.desktop; do
-    [ ! -f "$HOME/Desktop/$f" ] && cp "/opt/screenbox/defaults/$f" "$HOME/Desktop/$f" 2>/dev/null || true
+    cp -f "/opt/screenbox/defaults/$f" "$HOME/Desktop/$f" 2>/dev/null || true
 done
 chmod +x "$HOME/Desktop"/*.desktop 2>/dev/null || true
 
@@ -307,18 +329,12 @@ CHROME_PROFILE=${CHROME_PROFILE:-/home/screenbox/.config/chromium}
 
 rm -f "${CHROME_PROFILE}/SingletonLock" "${CHROME_PROFILE}/SingletonSocket" "${CHROME_PROFILE}/SingletonCookie" 2>/dev/null || true
 
-# Patch extension config with current wsPort/desktopId/token
+# Operator 3.3 extension: write its config.json (bridge port, this desktop's token, desktop
+# mode) and retire the pre-Operator copy from the profile.
 EXT_PATH="/opt/screenbox/extension"
-if [ -f "${EXT_PATH}/background.js" ]; then
-    sed -i "s|let wsPort = .*|let wsPort = ${WS_BRIDGE_PORT};|" "${EXT_PATH}/background.js"
-    sed -i "s|let desktopId = .*|let desktopId = '${DESKTOP_ID}';|" "${EXT_PATH}/background.js"
-    sed -i "s|let wsToken = .*|let wsToken = '${SCREENBOX_WS_TOKEN}';|" "${EXT_PATH}/background.js"
-    echo "[screenbox] Extension patched: wsPort=${WS_BRIDGE_PORT}, desktopId=${DESKTOP_ID}, token=${SCREENBOX_WS_TOKEN:0:4}..."
-fi
-
-# Register extension in Chrome Preferences (copies to profile, sets location=4)
 if [ -f /opt/screenbox/bin/setup-extension.py ]; then
-    python3 /opt/screenbox/bin/setup-extension.py
+    CHROME_PROFILE="${CHROME_PROFILE}" WS_BRIDGE_PORT="${WS_BRIDGE_PORT}" \
+        python3 /opt/screenbox/bin/setup-extension.py
 fi
 
 
@@ -394,7 +410,7 @@ rm -rf "${CHROME_PROFILE}/Default/Service Worker" \
 LOAD_EXT_FLAGS=""
 if [ -d "${EXT_PATH}" ]; then
     LOAD_EXT_FLAGS="--load-extension=${EXT_PATH}"
-    echo "[screenbox] Loading extension: MCP"
+    echo "[screenbox] Loading extension: Operator 3.3"
 fi
 
 # Use about:blank if no URL specified
@@ -430,9 +446,6 @@ ${CHROME_BIN} \
     --hide-crash-restore-bubble \
     --password-store=basic \
     --use-mock-keychain \
-    --remote-allow-origins=http://127.0.0.1:9222 \
-    --remote-debugging-port=9222 \
-    --remote-debugging-address=127.0.0.1 \
     --force-renderer-accessibility \
     --disable-gpu \
     --start-maximized \
@@ -464,7 +477,9 @@ for profile in [os.path.expanduser('~/.config/google-chrome'), os.path.expanduse
         try:
             # Use SQLite backup API with nolock (Chrome holds exclusive lock)
             src_conn = sqlite3.connect('file:' + src + '?mode=ro&nolock=1', uri=True, timeout=5)
-            dst_conn = sqlite3.connect(dst)
+            tmp = dst + '.tmp'
+            if os.path.exists(tmp): os.remove(tmp)
+            dst_conn = sqlite3.connect(tmp)
             src_conn.backup(dst_conn)
             # For History: only keep if it has actual entries
             if name == 'History':
@@ -472,14 +487,16 @@ for profile in [os.path.expanduser('~/.config/google-chrome'), os.path.expanduse
                 dst_conn.close()
                 src_conn.close()
                 if count == 0:
-                    os.remove(dst)
+                    os.remove(tmp)
                     continue
             else:
                 dst_conn.close()
             src_conn.close()
+            os.replace(tmp, dst)
         except:
             # Non-SQLite files (Bookmarks, Preferences): plain copy
-            shutil.copy2(src, dst)
+            shutil.copy2(src, dst + '.tmp')
+            os.replace(dst + '.tmp', dst)
 " 2>/dev/null || true
     done
 }

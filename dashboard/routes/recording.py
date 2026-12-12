@@ -42,17 +42,9 @@ async def handle_api_recordings(request: web.Request) -> web.Response:
     rec_dir = _find_rec_dir(desktop_id)
     if not rec_dir:
         return web.json_response([])
-    recs = []
-    for f in sorted(os.listdir(rec_dir), reverse=True):
-        if f.endswith(".mp4"):
-            path = os.path.join(rec_dir, f)
-            stat = os.stat(path)
-            recs.append({
-                "file": f,
-                "size_mb": round(stat.st_size / 1024 / 1024, 1),
-                "created": stat.st_mtime,
-            })
-    return web.json_response(recs)
+    # Only the recorder's own names, only regular files: the folder is writable from the desktop.
+    from rec_names import list_recordings
+    return web.json_response(list_recordings(rec_dir))
 
 
 async def handle_api_recording_stream(request: web.Request) -> web.Response:
@@ -66,8 +58,9 @@ async def handle_api_recording_stream(request: web.Request) -> web.Response:
     rec_dir = _find_rec_dir(desktop_id)
     if not rec_dir:
         return web.Response(status=404, text="Not found")
-    path = os.path.join(rec_dir, filename)
-    if not os.path.isfile(path):
+    from rec_names import recording_path
+    path = recording_path(rec_dir, filename)
+    if not path:
         return web.Response(status=404, text="Not found")
 
     # Support Range requests for seeking
@@ -153,8 +146,9 @@ async def handle_api_recording_delete(request: web.Request) -> web.Response:
     rec_dir = _find_rec_dir(desktop_id)
     if not rec_dir:
         return web.json_response({"error": "Not found"}, status=404)
-    path = os.path.join(rec_dir, filename)
-    if os.path.isfile(path):
+    from rec_names import recording_path
+    path = recording_path(rec_dir, filename)
+    if path:
         os.remove(path)
         return web.json_response({"ok": True, "deleted": filename})
     return web.json_response({"error": "Not found"}, status=404)

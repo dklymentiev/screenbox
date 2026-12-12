@@ -118,11 +118,11 @@ Click center: `desktop_click(x + w/2, y + h/2)`.
 **Interaction:**
 
 ```
-desktop_chrome(desktop_id="work-1", action="click", selector="Sign in")
-desktop_chrome(desktop_id="work-1", action="type", selector="input[name=q]", script="query")
-desktop_chrome(desktop_id="work-1", action="search", selector="keyword")
-desktop_chrome(desktop_id="work-1", action="eval", script="document.title")
-desktop_chrome(desktop_id="work-1", action="extract", script="Extract all prices as JSON")
+desktop_chrome(desktop_id="work-1", action="real_click", element=7)           # page_map number
+desktop_chrome(desktop_id="work-1", action="real_click", text="Sign in")        # or visible text
+desktop_chrome(desktop_id="work-1", action="type", selector="input[name=q]", text="query")
+desktop_chrome(desktop_id="work-1", action="attach", path="/home/screenbox/report.pdf", selector="#file")
+desktop_chrome(desktop_id="work-1", action="search", text="SKU-0373")          # the lines holding it
 ```
 
 **Tabs:**
@@ -134,11 +134,15 @@ desktop_chrome(desktop_id="work-1", action="switch_tab", selector="0")
 desktop_chrome(desktop_id="work-1", action="close_tab")
 ```
 
-**Cookies:** `cookies`, `set_cookies`, `clear_cookies` actions.
+Clicks and typing are real mouse and keyboard input (xdotool). A click's reply says what changed
+on the page and lists new controls with their `page_map` numbers. Replies carry `modalNote` when a
+window is open over the page, and `dialogs` when a browser alert or confirm was answered.
 
 **Waiting:** `desktop_chrome(action="wait_for", selector=".loaded")` or `action="ready"`.
 
-**Other:** `dom`, `pdf`, `network`, `performance`, `console_start/stop/get`, `ssl_errors`.
+There is no page scripting and no DevTools protocol: `eval`, `dom`, `pdf`, the cookie actions,
+`network`, `performance`, `console_*`, `ssl_errors`, `emulate` and `geolocation` were removed in 0.17 and
+answer with what to use instead.
 
 ### The screenshot-look-click workflow
 
@@ -166,22 +170,8 @@ desktop_wait_change(desktop_id="work-1", timeout=15)    # wait until something c
 
 ## 4. Device Emulation
 
-Standard Chrome DevTools Protocol emulation for testing responsive layouts.
-
-```
-desktop_chrome(desktop_id="work-1", action="emulate",
-    script='{"width": 375, "height": 812, "deviceScaleFactor": 3, "mobile": true}')
-```
-
-Parameters follow CDP `Emulation.setDeviceMetricsOverride`: `width`, `height`,
-`deviceScaleFactor`, `mobile`, `userAgent`.
-
-**Geolocation:**
-
-```
-desktop_chrome(desktop_id="work-1", action="geolocation",
-    script='{"latitude": 37.7749, "longitude": -122.4194, "accuracy": 100}')
-```
+Removed in 0.17 together with the DevTools protocol. Set the screen size with `resolution` when you
+create a desktop, and the user agent, language and pixel ratio with a desktop profile.
 
 ---
 
@@ -325,7 +315,7 @@ are shared. Agents see only their own + shared desktops.
 
 **Remote mode:** `python3 -m screenbox --http` for streamable HTTP transport.
 
-**Upgrading:** `git pull && ./setup.sh`. Recreate desktops after upgrade.
+**Upgrading:** back up, `git pull && ./setup.sh`, then recreate the desktops with `scripts/upgrade-desktops.py`: their homes (files, browser profile, logins) are kept. The full procedure, what is kept and lost, and the rollback are in the README, section "Upgrading".
 
 ---
 

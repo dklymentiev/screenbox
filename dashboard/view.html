@@ -7,22 +7,39 @@
 * { margin: 0; padding: 0; }
 body { background: #0a0e14; overflow: hidden; font-family: -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif; }
 #screen { width: 100vw; height: 100vh; }
-#status {
-  position: fixed; top: 8px; right: 12px; z-index: 100;
-  font-family: -apple-system, monospace; font-size: 12px;
-  padding: 4px 10px; border-radius: 4px; opacity: 0.8;
+/* Corner controls: readable pills over any desktop picture, dimmed (not hidden) when idle */
+#status, #back {
+  position: fixed; top: 10px; z-index: 100;
+  display: inline-flex; align-items: center; gap: 7px;
+  font-family: -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif;
+  font-size: 12.5px; font-weight: 500; letter-spacing: 0.2px; line-height: 1;
+  padding: 7px 13px; border-radius: 999px;
+  background: rgba(13, 17, 23, 0.82); border: 1px solid rgba(240, 246, 252, 0.16);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  transition: opacity 0.25s ease, background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+  opacity: 1;
 }
-#back {
-  position: fixed; top: 8px; left: 12px; z-index: 100;
-  font-family: -apple-system, monospace; font-size: 12px;
-  padding: 4px 10px; border-radius: 4px; opacity: 0.6;
-  background: rgba(255,255,255,0.1); color: #8b949e;
-  cursor: pointer; text-decoration: none;
-}
-#back:hover { opacity: 0.9; }
-.connected { background: rgba(63,185,80,0.3); color: #3fb950; }
-.connecting { background: rgba(255,152,0,0.3); color: #ff9800; }
-.disconnected { background: rgba(255,50,50,0.3); color: #f85149; }
+#left-controls { position: fixed; top: 10px; left: 12px; z-index: 100; display: flex; gap: 8px;
+  transition: opacity 0.25s ease; }
+#left-controls #back, #left-controls #paste { position: static; }
+#back, #paste { color: #e6edf3; cursor: pointer; text-decoration: none; }
+#paste { font: inherit; font-family: -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif; font-size: 12.5px;
+  font-weight: 500; display: inline-flex; align-items: center; gap: 7px; padding: 7px 13px; border-radius: 999px;
+  background: rgba(13, 17, 23, 0.82); border: 1px solid rgba(240, 246, 252, 0.16);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35); line-height: 1; }
+#paste svg { color: #8ab4ff; }
+#paste:hover { background: rgba(31, 111, 235, 0.35); border-color: rgba(88, 166, 255, 0.7); }
+#paste.done { border-color: rgba(63, 185, 80, 0.8); }
+#paste.fail { border-color: rgba(255, 107, 107, 0.8); }
+#back:hover { opacity: 1 !important; background: rgba(31, 111, 235, 0.35); border-color: rgba(88, 166, 255, 0.7);
+  transform: translateY(-1px); }
+#status { right: 12px; }
+#status::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor;
+  box-shadow: 0 0 6px currentColor; }
+.connected { color: #3fb950; }
+.connecting { color: #ffa94d; }
+.disconnected { color: #ff6b6b; }
 #disconnect-overlay {
   display: none;
   position: fixed; inset: 0; z-index: 200;
@@ -75,7 +92,10 @@ body { background: #0a0e14; overflow: hidden; font-family: -apple-system, 'Segoe
 </style>
 </head>
 <body>
-<a id="back" href="/">back</a>
+<div id="left-controls">
+  <a id="back" href="/" title="Back to the dashboard">Dashboard</a>
+  <button id="paste" title="Type your clipboard into the desktop, where its cursor is (passwords too)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg><span>Paste</span></button>
+</div>
 <div id="status" class="connecting">Connecting...</div>
 <div id="screen"></div>
 <div id="disconnect-overlay">
@@ -132,7 +152,7 @@ body { background: #0a0e14; overflow: hidden; font-family: -apple-system, 'Segoe
       status.className = 'connected';
       status.textContent = desktopId + ' [LIVE]';
       document.title = 'Screenbox: ' + desktopId + ' [LIVE]';
-      setTimeout(() => { status.style.opacity = '0.3'; }, 3000);
+      setTimeout(() => { status.style.opacity = '0.55'; }, 3000);
       startHealthCheck();
     });
 
@@ -153,7 +173,7 @@ body { background: #0a0e14; overflow: hidden; font-family: -apple-system, 'Segoe
     if (reason) document.getElementById('disconnect-reason').textContent = reason;
     overlay.classList.add('visible');
     status.style.display = 'none';
-    document.getElementById('back').style.display = 'none';
+    document.getElementById('left-controls').style.display = 'none';
     if (_healthInterval) { clearInterval(_healthInterval); _healthInterval = null; }
   }
 
@@ -177,20 +197,45 @@ body { background: #0a0e14; overflow: hidden; font-family: -apple-system, 'Segoe
 
   // Auto-hide UI on idle
   document.addEventListener('mousemove', () => {
-    status.style.opacity = '0.8';
-    document.getElementById('back').style.opacity = '0.6';
+    status.style.opacity = '1';
+    document.getElementById('left-controls').style.opacity = '1';
     clearTimeout(window._ht);
     window._ht = setTimeout(() => {
-      status.style.opacity = '0.3';
-      document.getElementById('back').style.opacity = '0.2';
-    }, 2000);
+      status.style.opacity = '0.55';
+      document.getElementById('left-controls').style.opacity = '0.55';
+    }, 2500);
+  });
+
+  // Paste: the local clipboard is typed into the desktop where its cursor is.
+  const pasteBtn = document.getElementById('paste');
+  const pasteLabel = pasteBtn.querySelector('span');
+  function pasteFlash(cls, msg) {
+    pasteBtn.classList.remove('done', 'fail'); pasteBtn.classList.add(cls); pasteLabel.textContent = msg;
+    clearTimeout(window._pt);
+    window._pt = setTimeout(() => { pasteBtn.classList.remove('done', 'fail'); pasteLabel.textContent = 'Paste'; }, 2500);
+  }
+  pasteBtn.addEventListener('click', async () => {
+    let text = null;
+    try { text = await navigator.clipboard.readText(); } catch (e) { text = null; }
+    if (text === null) text = window.prompt('Paste (Ctrl+V) the text to type into ' + desktopId + ':', '');
+    if (!text) { pasteFlash('fail', 'Clipboard empty'); return; }
+    const lines = text.split(/\r?\n/).length;
+    if (lines > 1 && !confirm('Type ' + lines + ' lines (' + text.length + ' characters) into ' + desktopId
+        + '? Each line ends with Enter.')) return;
+    try {
+      const res = await fetch('/api/input', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({id: desktopId, action: 'type', text: text})});
+      const r = await res.json().catch(() => ({}));
+      r.ok ? pasteFlash('done', 'Typed ' + text.length + ' chars') : pasteFlash('fail', 'Paste failed');
+    } catch (e) { pasteFlash('fail', 'Paste failed'); }
+    screenEl.focus();
   });
 
   // Expose for onclick
   window.doReconnect = function() {
     document.getElementById('disconnect-overlay').classList.remove('visible');
     status.style.display = '';
-    document.getElementById('back').style.display = '';
+    document.getElementById('left-controls').style.display = '';
     connect();
   };
 

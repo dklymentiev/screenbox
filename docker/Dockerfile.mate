@@ -94,11 +94,9 @@ RUN echo "deb http://deb.debian.org/debian bookworm main" > /etc/apt/sources.lis
 # Non-root user
 RUN useradd -m -s /bin/bash -u 1000 screenbox
 
-# Extension files (copy as root for CRX build)
+# Operator 3.3 extension (config.json is written at start by setup-extension.py)
 COPY extension/ /opt/screenbox/extension/
-COPY build-and-install-extension.sh /tmp/build-and-install-extension.sh
-RUN chmod +x /tmp/build-and-install-extension.sh && /tmp/build-and-install-extension.sh && rm /tmp/build-and-install-extension.sh \
-    && chown -R screenbox:screenbox /home/screenbox/ \
+RUN chown -R screenbox:screenbox /home/screenbox/ \
     && chown -R screenbox:screenbox /opt/screenbox/extension/
 
 # MATE config (dark theme, panels)
@@ -140,9 +138,9 @@ RUN chmod +x /home/screenbox/Desktop/*.desktop /opt/screenbox/defaults/*.desktop
     chown -R screenbox:screenbox /home/screenbox/Desktop /opt/screenbox/defaults
 
 # System scripts -> /opt/screenbox/bin/ (keep home dir clean)
-COPY ws-bridge.py setup-extension.py click-indicator.py grid-overlay.py vision-watch.py entrypoint-mate.sh /opt/screenbox/bin/
+COPY ws-bridge.py setup-extension.py click-indicator.py grid-overlay.py vision-watch.py entrypoint-mate.sh close-chrome.sh open-chrome.sh start-chrome.sh /opt/screenbox/bin/
 RUN mv /opt/screenbox/bin/entrypoint-mate.sh /opt/screenbox/bin/entrypoint.sh && \
-    chmod +x /opt/screenbox/bin/entrypoint.sh && \
+    chmod +x /opt/screenbox/bin/entrypoint.sh /opt/screenbox/bin/close-chrome.sh /opt/screenbox/bin/open-chrome.sh /opt/screenbox/bin/start-chrome.sh && \
     chown -R screenbox:screenbox /opt/screenbox/bin
 
 WORKDIR /home/screenbox

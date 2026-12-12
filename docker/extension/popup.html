@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { width: 340px; background: #1a1a1a; color: #e0e0e0; font: 13px/1.4 system-ui, -apple-system, sans-serif; }
+.header { padding: 10px 12px; background: #222; border-bottom: 1px solid #333; display: flex; align-items: center; gap: 8px; }
+.header .dot { width: 8px; height: 8px; border-radius: 50%; background: #4CAF50; flex-shrink: 0; }
+.header .dot.off { background: #F44336; }
+.header h1 { font-size: 13px; font-weight: 600; }
+.header .count { margin-left: auto; font-size: 11px; color: #888; }
+.header .reconnect { background: none; border: 1px solid #444; color: #888; font-size: 10px; padding: 2px 6px; border-radius: 3px; cursor: pointer; margin-left: 6px; }
+.header .reconnect:hover { background: #333; color: #ccc; }
+.hint { padding: 6px 12px; background: #1f1f1f; border-bottom: 1px solid #2a2a2a; font-size: 11px; color: #888; }
+.tabs { max-height: 420px; overflow-y: auto; }
+.tab { padding: 8px 12px; border-bottom: 1px solid #2a2a2a; display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.tab:hover { background: #252525; }
+.tab .toggle { width: 36px; height: 20px; border-radius: 10px; background: #444; position: relative; cursor: pointer; flex-shrink: 0; transition: background 0.2s; }
+.tab .toggle.on { background: #4CAF50; }
+.tab .toggle::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left 0.2s; }
+.tab .toggle.on::after { left: 18px; }
+.tab .info { overflow: hidden; flex: 1; }
+.tab .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+.tab .url { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 10px; color: #666; }
+.tab.active .title { color: #90CAF9; }
+.tab.managed .title::before { content: '[A] '; color: #4CAF50; font-weight: 600; }
+.tab .where { font-size: 10px; color: #888; flex-shrink: 0; }
+.empty { padding: 20px; text-align: center; color: #666; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="header">
+  <div class="dot" id="status"></div>
+  <h1>Operator</h1>
+  <span class="count" id="count">0 managed</span>
+  <button class="reconnect" id="reconnect" title="Reconnect to bridge">↻</button>
+</div>
+<div class="hint">Toggle a tab to put it under agent control. The agent acts only on managed tabs, never on any other.</div>
+<div class="tabs" id="tabs"></div>
+<script src="popup.js"></script>
+</body>
+</html>

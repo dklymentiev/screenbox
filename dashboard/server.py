@@ -33,11 +33,30 @@ def _check_auth(request: web.Request) -> bool:
     auth = request.headers.get("Authorization", "")
     if auth.startswith("Bearer ") and hmac.compare_digest(auth[7:].encode(), API_TOKEN.encode()):
         return True
-    # 2. Session cookie (browser)
-    cookie = request.cookies.get("sb_token", "")
-    if cookie and hmac.compare_digest(cookie.encode(), API_TOKEN.encode()):
-        return True
-    return False
+    # 2. Session cookie (browser): a session id, never the API token itself
+    import web_auth
+    return web_auth.valid(request.cookies.get("sb_session", ""))
+
+
+def _set_session(resp):
+    import web_auth
+    resp.set_cookie("sb_session", web_auth.new_session(), httponly=True, samesite="Strict",
+                    max_age=web_auth.SESSION_DAYS * 86400)
+    resp.del_cookie("sb_token")  # the old cookie held the API token
+    return resp
+
+
+@web.middleware
+async def desktop_guard_middleware(request: web.Request, handler):
+    """A desktop must not use the dashboard: refuse what arrives on a desktop network."""
+    import desktop_guard
+    import web_auth
+    if not desktop_guard.allowed(request):
+        return web.Response(status=403, text="Not available here")
+    # DNS rebinding: a page whose name resolves to this host keeps its own name in Host.
+    if not web_auth.host_ok(request.headers.get("Host", "")):
+        return web.Response(status=403, text="Unknown host. Add it to SCREENBOX_DASHBOARD_HOSTS.")
+    return await handler(request)
 
 
 @web.middleware
@@ -50,13 +69,9 @@ async def auth_middleware(request: web.Request, handler):
     qt = request.query.get("token", "")
     if qt and hmac.compare_digest(qt.encode(), API_TOKEN.encode()):
         if request.path.startswith(("/api/", "/ws/")):
-            resp = await handler(request)
-            resp.set_cookie("sb_token", API_TOKEN, httponly=True, samesite="Strict", max_age=86400 * 30)
-            return resp
+            return _set_session(await handler(request))
         else:
-            resp = web.HTTPFound(request.path)
-            resp.set_cookie("sb_token", API_TOKEN, httponly=True, samesite="Strict", max_age=86400 * 30)
-            return resp
+            return _set_session(web.HTTPFound(request.path))
 
     # Public share pages and share VNC proxy -- skip auth
     if request.path.startswith("/s/") or request.path.startswith("/share-vnc/"):
@@ -70,10 +85,8 @@ async def auth_middleware(request: web.Request, handler):
     # The token still protects API/WS endpoints from unauthenticated scripts.
     if DASHBOARD_AUTH == "auto" and not _check_auth(request):
         if not request.path.startswith(("/api/", "/ws/", "/vnc/", "/rdp/")):
-            # Browser visit -- set cookie and let through
-            resp = await handler(request)
-            resp.set_cookie("sb_token", API_TOKEN, httponly=True, samesite="Strict", max_age=86400 * 30)
-            return resp
+            # Browser visit -- start a session and let through
+            return _set_session(await handler(request))
 
     # Auth check for API, WebSocket, and VNC/RDP proxy endpoints
     if request.path.startswith(("/api/", "/ws/", "/vnc/", "/rdp/")):
@@ -417,29 +430,6 @@ async def handle_share(request: web.Request) -> web.Response:
     )
 
 
-def _rfb_filter_viewonly(data: bytes) -> bytes:
-    """Filter RFB client-to-server messages: allow only view-related, drop input.
-
-    RFB client message types:
-      0 = SetPixelFormat     -- OK (display config)
-      2 = SetEncodings       -- OK (display config)
-      3 = FramebufferUpdateRequest -- OK (request screen data)
-      4 = KeyEvent           -- DROP (keyboard input)
-      5 = PointerEvent       -- DROP (mouse input)
-      6 = ClientCutText      -- DROP (clipboard write)
-
-    During RFB handshake (first ~20 messages), pass everything through
-    since the protocol negotiation uses raw bytes, not typed messages.
-    """
-    if not data:
-        return data
-    msg_type = data[0]
-    # Allow display-related messages, block input messages
-    if msg_type in (4, 5, 6):
-        return b""  # silently drop
-    return data
-
-
 async def handle_share_vnc_proxy(request: web.Request) -> web.WebSocketResponse:
     """WebSocket VNC proxy for share viewers -- validates share token, view-only.
 
@@ -473,9 +463,10 @@ async def handle_share_vnc_proxy(request: web.Request) -> web.WebSocketResponse:
 
     t0 = time.time()
     tcp_writer = None
-    # RFB handshake: first few messages are protocol negotiation, not typed
-    handshake_done = False
-    handshake_msgs = 0
+    # View-only: the viewer's RFB stream is parsed message by message; input is dropped and
+    # anything unknown closes the session (rfb_filter).
+    from rfb_filter import ViewOnlyFilter, ViolationError
+    view_only = ViewOnlyFilter()
 
     try:
         tcp_reader, tcp_writer = await asyncio.wait_for(
@@ -484,28 +475,18 @@ async def handle_share_vnc_proxy(request: web.Request) -> web.WebSocketResponse:
         stop = asyncio.Event()
 
         async def ws_to_tcp():
-            nonlocal handshake_done, handshake_msgs
             try:
                 async for msg in ws:
                     if stop.is_set():
                         break
-                    if msg.type == WSMsgType.BINARY:
-                        data = msg.data
-                        # Pass handshake through (RFB version, security, init)
-                        if not handshake_done:
-                            handshake_msgs += 1
-                            if handshake_msgs > 6:
-                                handshake_done = True
-                        if handshake_done:
-                            data = _rfb_filter_viewonly(data)
-                        if data:
-                            tcp_writer.write(data)
-                            await tcp_writer.drain()
-                    elif msg.type == WSMsgType.TEXT:
-                        # noVNC sometimes sends text during handshake
-                        data = msg.data.encode()
-                        if handshake_done:
-                            data = _rfb_filter_viewonly(data)
+                    if msg.type in (WSMsgType.BINARY, WSMsgType.TEXT):
+                        raw = msg.data if msg.type == WSMsgType.BINARY else msg.data.encode()
+                        try:
+                            data = view_only.feed(raw)
+                        except ViolationError as e:
+                            print(f"[share-vnc] {desktop_id}: closed, viewer sent {e}", flush=True)
+                            await ws.close(code=4400, message=b"View-only link")
+                            break
                         if data:
                             tcp_writer.write(data)
                             await tcp_writer.drain()
@@ -532,9 +513,11 @@ async def handle_share_vnc_proxy(request: web.Request) -> web.WebSocketResponse:
             """Re-validate share token every 30s. Close if expired/revoked."""
             try:
                 while not stop.is_set():
-                    await asyncio.sleep(30)
-                    if stop.is_set():
-                        break
+                    try:
+                        await asyncio.wait_for(stop.wait(), 30)
+                        break  # the session ended
+                    except asyncio.TimeoutError:
+                        pass
                     valid = validate_share_token(token)
                     if not valid:
                         print(f"[share-vnc] {desktop_id} token expired/revoked, closing", flush=True)
@@ -547,7 +530,15 @@ async def handle_share_vnc_proxy(request: web.Request) -> web.WebSocketResponse:
             except asyncio.CancelledError:
                 pass
 
-        await asyncio.gather(ws_to_tcp(), tcp_to_ws(), expiry_watchdog())
+        # When one side ends (the viewer left, broke the view-only rule, or the link expired),
+        # end the rest: gather() waited on a VNC read with nothing to read.
+        tasks = [asyncio.ensure_future(c) for c in (ws_to_tcp(), tcp_to_ws(), expiry_watchdog())]
+        _, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for t in pending:
+            t.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+        if not ws.closed:
+            await ws.close()
 
     except (ConnectionRefusedError, asyncio.TimeoutError) as e:
         await ws.close(code=4502, message=str(e).encode()[:120])
@@ -610,7 +601,7 @@ def main():
                   "Dashboard auth is disabled. Set SCREENBOX_API_TOKEN or "                  "SCREENBOX_DASHBOARD_AUTH=none to suppress this warning.", flush=True)
 
     # Build aiohttp app
-    app = web.Application(middlewares=[auth_middleware])
+    app = web.Application(middlewares=[desktop_guard_middleware, auth_middleware])
 
     # API routes (from route modules)
     routes.setup(app)
@@ -641,9 +632,12 @@ def main():
         app_["mcp_events"] = asyncio.create_task(mcp_events.mcp_events_consumer())
         app_["screenshot_loop"] = asyncio.create_task(mcp_events._screenshot_loop())
         app_["resource_collector"] = asyncio.create_task(mcp_events.resource_collector())
+        import desktop_guard
+        import mcp_client as _mcp_client
+        app_["desktop_guard"] = asyncio.create_task(desktop_guard.guard_loop(_mcp_client))
 
     async def stop_background_tasks(app_):
-        for key in ("mcp_events", "screenshot_loop", "resource_collector"):
+        for key in ("mcp_events", "screenshot_loop", "resource_collector", "desktop_guard"):
             task = app_.get(key)
             if task:
                 task.cancel()

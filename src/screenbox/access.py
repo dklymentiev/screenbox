@@ -142,3 +142,38 @@ class AccessGuard:
         if agent_id:
             self._registry.assign_desktop(desktop_id, agent_id)
             log.info("Auto-assigned %s to %s", desktop_id, agent_id)
+
+
+# Log names of the server itself, not desktops (system.jsonl holds every desktop_manage call).
+_SERVER_LOGS = {"system", "events"}
+
+_ID = __import__("re").compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
+
+
+def authorize_desktop(guard, manager, desktop_id: str, fallback_agent: Optional[str] = None) -> None:
+    """Raise ValueError unless the caller may use this desktop.
+
+    The id must be a desktop id (it ends up in file paths). Admin may use any desktop. Anyone
+    else needs an identity, the desktop must not be assigned to another agent, and not leased
+    by another agent.
+    """
+    if not desktop_id or not _ID.match(desktop_id):
+        raise ValueError(f"Invalid desktop_id '{desktop_id}'. "
+                         "Must be 1-64 chars, alphanumeric/dash/underscore, start with alphanumeric.")
+    if get_current_role() == "admin":
+        return
+    if desktop_id in _SERVER_LOGS:
+        raise ValueError(f"'{desktop_id}' is the server's own log: admin only.")
+    from .request_context import get_current_agent
+    agent = get_current_agent() or fallback_agent
+    if not agent:
+        raise ValueError("Authentication required. Send your API key with every request.")
+    guard.check_desktop_access(agent, desktop_id)
+    info = manager.get(desktop_id) if manager is not None else None
+    leased = getattr(info, "acquired_by", None)
+    if leased and leased != agent:
+        import time
+        ttl = getattr(manager, "lease_ttl", 0) or 0
+        at = getattr(info, "acquired_at", None) or 0
+        if not ttl or time.time() - at <= ttl:
+            raise ValueError(f"Desktop '{desktop_id}' is locked by agent '{leased}'.")

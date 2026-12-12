@@ -3,7 +3,7 @@ LABEL org.screenbox.component="dashboard"
 ENV PYTHONDONTWRITEBYTECODE=1
 RUN pip install --no-cache-dir aiohttp
 WORKDIR /app
-COPY server.py config.py state.py docker_helpers.py mcp_client.py mcp_events.py index.html view.html share.html ./
+COPY server.py config.py state.py docker_helpers.py mcp_client.py mcp_events.py desktop_guard.py web_auth.py rfb_filter.py rec_names.py index.html view.html share.html ./
 COPY routes/ ./routes/
 COPY novnc/ ./novnc/
 COPY static/ ./static/

@@ -128,6 +128,11 @@ def _read_session_log(desktop_id: str, session_id: str = "latest",
 
     Returns (entries, actual_session_id).
     """
+    import re as _re
+    if session_id != "latest" and not _re.match(r"^[A-Za-z0-9_-]{1,64}$", session_id or ""):
+        raise ValueError(f"Invalid session_id {session_id!r}")
+    if not _re.match(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$", desktop_id or ""):
+        raise ValueError(f"Invalid desktop_id {desktop_id!r}")
     store = get_store()
     logs_dir = store.knowledge_dir.parent / "logs"
     desktop_dir = logs_dir / desktop_id

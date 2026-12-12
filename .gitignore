@@ -54,3 +54,4 @@ Thumbs.db
 # Build artifacts
 .code-index-state
 docs/product-description.md
+*.bak-*

@@ -209,3 +209,15 @@ class TestScreenshotSquare:
         result = d.screenshot_square(size=500)
         img = Image.open(io.BytesIO(result))
         assert img.size == (500, 500)
+
+
+def test_ensure_focus_keeps_a_chosen_window():
+    """Keyboard input must not jump to the window under the cursor when an
+    app window is already active (it sent text into the browser behind)."""
+    from screenbox.desktop.input import InputMixin
+    cmd = InputMixin._FOCUS_CMD
+    keep = cmd.index("exit 0")
+    assert "getactivewindow" in cmd[:keep]
+    assert "_NORMAL" in cmd[:keep] and "_DIALOG" in cmd[:keep]
+    # the window under the cursor is only the fallback
+    assert cmd.index("getmouselocation") > keep

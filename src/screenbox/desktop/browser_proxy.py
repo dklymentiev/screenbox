@@ -63,10 +63,7 @@ class BrowserProxyMixin:
     def get_content(self, selector: str = None) -> dict:
         return self.browser.get_content(selector)
 
-    # -- CDP / low-level --
-
-    def _cdp_command(self, method, params=None, **kw):
-        return self.browser._cdp_command(method, params, **kw)
+    # -- Removed in Operator 3.3 (answer with what to use instead) --
 
     def save_pdf(self) -> bytes:
         return self.browser.save_pdf()

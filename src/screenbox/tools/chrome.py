@@ -3,68 +3,55 @@ import json
 import time
 from mcp.server.fastmcp import Image
 
+from . import inject_knowledge as _inject_knowledge
+
 
 def register(mcp, get_desktop, get_manager, log_action, app_catalog):
 
     @mcp.tool()
     def desktop_chrome(desktop_id: str, action: str,
-                       url: str = "", script: str = "", selector: str = "",
+                       url: str = "", selector: str = "", script: str = "", path: str = "",
                        tab_id: int = 0, timeout_ms: int = 10000,
-                       text: str = "", cookies_json: str = "",
-                       condition: str = "",
-                       ignore: bool = True, clear: bool = False,
-                       width: int = 0, height: int = 0,
-                       scale: float = 1.0, mobile: bool = False,
-                       user_agent: str = "",
-                       latitude: float = 0.0, longitude: float = 0.0,
+                       text: str = "", condition: str = "",
+                       clear: bool = False,
+                       element: int = 0,
+                       all: bool = False,
                        intent: str = "",
                        step: str = ""):
-        """Chrome browser operations.
+        """Chrome on the desktop: read pages, manage tabs, click and type with real input.
 
-        PRIORITY METHODS (use these first):
-          page_map       -- semantic structure: headings, links, forms (like screenshot for browser)
-          page_read      -- full main content as clean text, no ads (limit ~15k chars)
-          view_read      -- text of visible viewport + scroll indicator
-          cursor_read    -- innerText of element under mouse cursor (move mouse first)
+        Find:  search(text): the lines on the page that hold it (a table row, a list item)
+        Read:  page_map (controls with numbers; with a dialog open you get the dialog;
+               all=true for everything) | page_read | view_read | content(selector) |
+               cursor_read | page_info | screenshot
+        Act:   real_click(element=N | text | selector): by text it also reaches items an endless
+               list has not loaded yet (it scrolls for you); the reply says what changed |
+               type(selector, text, clear?) |
+               click(selector) | search(text) | back | forward |
+               attach(path, selector? | text=<button label>?)  (a file already on the desktop)
+        Tabs:  navigate(url) | tabs | new_tab(url?) | close_tab(tab_id?) | switch_tab(tab_id)
+        Wait:  wait_for(condition "url:..." | "title:..." | "selector:...", timeout_ms?) | ready
 
-        Other actions:
-          navigate(url) | eval(script) | content(selector?) | tabs | new_tab(url?)
-          close_tab(tab_id?) | switch_tab(tab_id) | back | forward
-          wait_for(condition, timeout_ms?) | screenshot | search(text)
-          extract | dom | page_info | cookies(url?) | set_cookies(cookies_json)
-          clear_cookies(url?) | pdf | performance | console_start | console_stop
-          console_get(clear?) | ready | ssl_errors(ignore?) | network
-          click(selector) | type(selector, text, clear?) | emulate(...) | geolocation(...)
-
-        Args:
-            desktop_id: Desktop with Chrome browser
-            action: Action name from list above
-            url: URL for navigate/new_tab/cookies/clear_cookies
-            script: JavaScript for eval
-            selector: CSS selector for content/click/type
-            tab_id: Tab ID for close_tab/switch_tab
-            timeout_ms: Timeout for wait_for (default 10000)
-            text: Text for search/type
-            cookies_json: JSON array for set_cookies
-            condition: For wait_for ("url:...", "title:...", "selector:...")
-            ignore: For ssl_errors (default True)
-            clear: For type (clear field) or console_get (clear after)
-            width: For emulate
-            height: For emulate
-            scale: Device scale for emulate
-            mobile: Mobile flag for emulate
-            user_agent: UA string for emulate
-            latitude: For geolocation
-            longitude: For geolocation
+        Replies carry `modal`/`modalNote` when a window is open over the page and `dialogs`
+        when a browser alert/confirm was answered. Clicks and typing are real mouse and
+        keyboard input; there is no CDP and no page script (eval, dom, pdf, cookies,
+        console, network, emulate, geolocation, ssl_errors are gone and say what to use).
         """
         t0 = time.time()
         d = get_desktop(desktop_id)
 
         b = d.browser
+        from ..browser import REMOVED
 
-        # Priority methods
-        if action == "page_map":
-            result = b.page_map()
+        if action in REMOVED:
+            result = {"error": REMOVED[action], "removed": action}
+        elif action == "page_map":
+            result = b.page_map(all=all)
+            # The knowledge hints screenshot and look give, for agents that
+            # work the page as text and take no screenshots.
+            hints = _inject_knowledge(desktop_id, d)
+            if hints and isinstance(result, dict) and "error" not in result:
+                result["knowledge"] = hints
         elif action == "page_read":
             result = b.page_read()
         elif action == "view_read":
@@ -74,8 +61,6 @@ def register(mcp, get_desktop, get_manager, log_action, app_catalog):
         # Navigation
         elif action == "navigate":
             result = b.navigate(url)
-        elif action == "eval":
-            result = b.execute_js(script)
         elif action == "content":
             result = b.get_content(selector or None)
         elif action == "tabs":
@@ -95,7 +80,8 @@ def register(mcp, get_desktop, get_manager, log_action, app_catalog):
         elif action == "screenshot":
             data = b.browser_screenshot()
             if not data:
-                return json.dumps({"error": "Browser screenshot failed"})
+                return json.dumps({"error": "Browser screenshot failed: the browser window is not "
+                                            "visible. Use desktop_screenshot for the whole screen."})
             log_action(desktop_id, "desktop_chrome",
                        {"action": "screenshot"}, f"[{len(data)} bytes]", t0,
                        intent=intent, step=step)
@@ -103,63 +89,30 @@ def register(mcp, get_desktop, get_manager, log_action, app_catalog):
         elif action == "search":
             result = b.chrome_search(text)
         elif action == "semantics":
-            result = b.page_map()
+            result = b.page_map(all=all)
         elif action == "extract":
             result = b.cursor_read()
-        elif action == "dom":
-            result = b.dom_snapshot()
         elif action == "page_info":
             result = b.get_page_info()
-        elif action == "cookies":
-            result = b.get_cookies(url or None)
-        elif action == "set_cookies":
-            cookies = json.loads(cookies_json) if cookies_json else []
-            result = b.set_cookies(cookies)
-        elif action == "clear_cookies":
-            result = b.clear_cookies(url or None)
-        elif action == "pdf":
-            data = b.save_pdf()
-            if not data:
-                return json.dumps({"error": "PDF generation failed"})
-            import base64 as b64
-            result = {"pdf_base64": b64.b64encode(data).decode("ascii"),
-                      "size": len(data)}
-        elif action == "performance":
-            result = b.performance_metrics()
-        elif action == "console_start":
-            result = b.console_start()
-        elif action == "console_stop":
-            result = b.console_stop()
-        elif action == "console_get":
-            result = b.console_get(clear)
         elif action == "ready":
             result = b.chrome_ready()
-        elif action == "ssl_errors":
-            result = b.ignore_ssl_errors(ignore)
-        elif action == "network":
-            result = b.network_get()
+        elif action == "real_click":
+            result = b.real_click(selector, text, element)
         elif action == "click":
             result = b.ext_click(selector)
         elif action == "type":
             result = b.ext_type(selector, text, clear)
-        elif action == "emulate":
-            result = b.emulate_device(width, height, scale, mobile,
-                                      user_agent or None)
-        elif action == "geolocation":
-            result = b.set_geolocation(latitude, longitude)
+        elif action == "attach":
+            result = b.attach_file(path, selector, text)
         else:
             return json.dumps({"error": f"Unknown chrome action: {action}",
                                "available": [
                                    "page_map", "page_read", "view_read", "cursor_read",
-                                   "navigate", "eval", "content", "tabs",
-                                   "new_tab", "close_tab", "switch_tab",
-                                   "back", "forward", "wait_for", "screenshot",
-                                   "search", "semantics", "extract", "dom", "page_info",
-                                   "cookies", "set_cookies", "clear_cookies",
-                                   "pdf", "performance", "console_start",
-                                   "console_stop", "console_get", "ready",
-                                   "ssl_errors", "network", "click", "type",
-                                   "emulate", "geolocation"]})
+                                   "content", "page_info", "screenshot",
+                                   "real_click", "type", "click", "attach", "search", "back", "forward",
+                                   "navigate", "tabs", "new_tab", "close_tab", "switch_tab",
+                                   "wait_for", "ready"]})
 
         warning = log_action(desktop_id, "desktop_chrome", {"action": action}, result, t0, intent=intent, step=step)
-        return json.dumps(result, indent=2) + warning
+        # compact JSON: indentation was about a quarter of every reply's tokens
+        return json.dumps(result, separators=(",", ":"), ensure_ascii=False) + warning

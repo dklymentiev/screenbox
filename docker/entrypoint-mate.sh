@@ -235,20 +235,12 @@ if [ "$CHROME_URL" != "none" ]; then
 
     rm -f "${CHROME_PROFILE}/SingletonLock" "${CHROME_PROFILE}/SingletonSocket" "${CHROME_PROFILE}/SingletonCookie" 2>/dev/null || true
 
-    # Patch extension config with current wsPort/desktopId
-    # DESKTOP_ID is validated at startup (alphanumeric + hyphen/underscore only)
-    # WS_BRIDGE_PORT is cast to int. Using pipe delimiter in sed to avoid injection.
+    # Operator 3.3 extension: write its config.json (bridge port, this desktop's token,
+    # desktop mode) and retire the pre-Operator copy from the profile.
     EXT_PATH="/opt/screenbox/extension"
-    if [ -f "${EXT_PATH}/background.js" ]; then
-        sed -i "s|let wsPort = .*|let wsPort = ${WS_BRIDGE_PORT};|" "${EXT_PATH}/background.js"
-        sed -i "s|let desktopId = .*|let desktopId = '${DESKTOP_ID}';|" "${EXT_PATH}/background.js"
-        sed -i "s|let wsToken = .*|let wsToken = '${SCREENBOX_WS_TOKEN}';|" "${EXT_PATH}/background.js"
-        echo "[screenbox] Extension patched: wsPort=${WS_BRIDGE_PORT}, desktopId=${DESKTOP_ID}, token=${SCREENBOX_WS_TOKEN:0:4}..."
-    fi
-
-    # Register extension in Chrome Preferences (copies to profile, sets location=4)
     if [ -f /opt/screenbox/bin/setup-extension.py ]; then
-        python3 /opt/screenbox/bin/setup-extension.py
+        CHROME_PROFILE="${CHROME_PROFILE}" WS_BRIDGE_PORT="${WS_BRIDGE_PORT}" \
+            python3 /opt/screenbox/bin/setup-extension.py
     fi
 
     # Clear Chrome Service Worker cache (stale cached background.js has wrong token)
@@ -271,9 +263,6 @@ if [ "$CHROME_URL" != "none" ]; then
         --hide-crash-restore-bubble \
         --password-store=basic \
         --use-mock-keychain \
-        --remote-allow-origins=http://127.0.0.1:9222 \
-        --remote-debugging-port=9222 \
-        --remote-debugging-address=127.0.0.1 \
         --force-renderer-accessibility \
         --disable-gpu \
         --start-maximized \

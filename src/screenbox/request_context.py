@@ -11,6 +11,7 @@ Usage in tool handlers:
 
 import contextvars
 import hashlib
+import hmac
 import logging
 import os
 from typing import Optional
@@ -83,9 +84,9 @@ def resolve_api_key(api_key: str, registry) -> tuple[Optional[str], str]:
         return None, "anonymous"
 
     # Check admin keys (dedicated admin key or API token)
-    if ADMIN_KEY and api_key == ADMIN_KEY:
+    if ADMIN_KEY and hmac.compare_digest(api_key.encode(), ADMIN_KEY.encode()):
         return "admin", "admin"
-    if _API_TOKEN and api_key == _API_TOKEN:
+    if _API_TOKEN and hmac.compare_digest(api_key.encode(), _API_TOKEN.encode()):
         return "admin", "admin"
 
     # Check registry

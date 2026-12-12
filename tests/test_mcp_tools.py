@@ -296,6 +296,9 @@ class TestDesktopScreenshot:
         assert isinstance(result, (Image, list))
 
     def test_screenshot_with_knowledge(self, mcp_env):
+        # A repeat of the same screen within a short window comes back as text (0.17); start fresh.
+        from screenbox.tools import screenshot as _shot
+        _shot._SEEN.clear()
         with patch("screenbox.tools.screenshot._inject_knowledge", return_value="[Knowledge: LibreOffice Calc]"):
             mcp_env["desktop"].screenshot.return_value = _make_jpeg()
             mcp_env["desktop"]._xdotool.return_value = "Sheet - LibreOffice Calc"
@@ -499,12 +502,12 @@ class TestDesktopChrome:
         result = json.loads(mcp_env["tools"]["desktop_chrome"]("d1", "page_map"))
         assert "headings" in result
 
-    def test_eval(self, mcp_env):
-        mcp_env["desktop"].browser.execute_js.return_value = {"result": 42}
-        result = json.loads(mcp_env["tools"]["desktop_chrome"](
-            "d1", "eval", script="1+1"
-        ))
-        assert result["result"] == 42
+    def test_eval_is_gone(self, mcp_env):
+        # 0.17: no page scripts at all (no CDP, no eval); the reply says what to use instead.
+        from screenbox.browser import REMOVED
+        out = mcp_env["tools"]["desktop_chrome"]("d1", "eval", script="1+1")
+        assert REMOVED["eval"][:30] in out
+        mcp_env["desktop"].browser.execute_js.assert_not_called()
 
     def test_tabs(self, mcp_env):
         mcp_env["desktop"].browser.get_tabs.return_value = [{"id": 1}]
@@ -555,6 +558,14 @@ class TestDesktopDebug:
 
 
 class TestDesktopManage:
+    @pytest.fixture(autouse=True)
+    def _as_agent(self):
+        # Calls come from an authenticated agent: anonymous calls are refused since 0.17.
+        from screenbox.request_context import set_identity, clear_identity
+        set_identity("tester", "agent")
+        yield
+        clear_identity()
+
     def test_destroy(self, mcp_env):
         mcp_env["manager"].destroy.return_value = True
         result = json.loads(mcp_env["tools"]["desktop_manage"](

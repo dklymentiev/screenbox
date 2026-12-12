@@ -259,16 +259,11 @@ def register(mcp, get_desktop, get_manager, log_action, app_catalog):
           hover(x, y, observe?, radius?, windows?): Move cursor + OCR area
 
         Args:
-            desktop_id: Desktop to search
-            action: Action name
-            query: For on_screen
-            text: For text/click_text/wait_text/a11y_set_text
             click: Auto-click found element (on_screen)
             index: Match index for click_text (0=first)
             element: Description for AI vision find
             region: Crop region "x1,y1,x2,y2" for element
             model: Vision model ("flash", "sonnet", "haiku")
-            app_name: App name for a11y actions
             role: Element role for a11y_find
             name: Element name for a11y_find
             element_path: Path for a11y_activate/a11y_set_text

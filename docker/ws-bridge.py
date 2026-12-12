@@ -35,6 +35,9 @@ PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
 MAX_CONTROLLERS = 8
 # Authentication token: if set, clients must include ?token=<value> in WebSocket URL
 WS_TOKEN = os.environ.get("SCREENBOX_WS_TOKEN", "")
+# Set when the server gave this desktop its token (it then sends it as a controller too).
+# A token made inside the desktop is unknown to the server, so controllers cannot send it.
+CONTROLLER_AUTH = bool(WS_TOKEN) and os.environ.get("SCREENBOX_CONTROLLER_AUTH", "") == "1"
 log.info("WS_TOKEN configured: %s (len=%d)", "yes" if WS_TOKEN else "no", len(WS_TOKEN))
 
 
@@ -172,14 +175,24 @@ def do_handshake(sock):
         parts = lines[0].split(' ')
         path = parts[1] if len(parts) > 1 else '/'
 
-        # Find Sec-WebSocket-Key
+        # Find Sec-WebSocket-Key and Origin
         key = None
+        origin = ''
         for line in lines[1:]:
-            if line.lower().startswith('sec-websocket-key:'):
+            low = line.lower()
+            if low.startswith('sec-websocket-key:'):
                 key = line.split(':', 1)[1].strip()
-                break
+            elif low.startswith('origin:'):
+                origin = line.split(':', 1)[1].strip()
 
         if not key:
+            return None, None
+
+        # A browser always sends Origin. Only the extension may connect from a browser: a web
+        # page (in this desktop's Chromium, or on the host through the published port) must not.
+        if origin and not origin.startswith('chrome-extension://'):
+            log.warning("Refused a WebSocket from origin %s", origin[:80])
+            sock.sendall(b'HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
             return None, None
 
         # Compute accept key
@@ -210,6 +223,10 @@ class Bridge:
         self.extension = None  # WebSocketConnection
         self.controllers = []  # list of WebSocketConnection
         self.lock = threading.Lock()
+        # bridge id -> (controller, its own id). Replies go back only to the controller that
+        # asked; every controller numbers its commands from 1, so ids are renumbered here.
+        self.pending = {}
+        self.next_id = 0
 
     def register(self, ws, role):
         with self.lock:
@@ -239,17 +256,40 @@ class Bridge:
                 self.controllers = [c for c in self.controllers if c is not ws]
                 log.info("Controller disconnected")
 
-    def forward_to_extension(self, msg_str):
+    def forward_to_extension(self, msg_str, sender=None):
         """Forward command from controller to extension."""
         with self.lock:
-            if self.extension and not self.extension.closed:
-                self.extension.send(msg_str)
-                return True
-        return False
+            if not (self.extension and not self.extension.closed):
+                return False
+            try:
+                msg = json.loads(msg_str)
+            except Exception:
+                msg = None
+            if sender is not None and isinstance(msg, dict) and msg.get("id") is not None:
+                self.next_id += 1
+                self.pending[self.next_id] = (sender, msg["id"])
+                if len(self.pending) > 10000:  # replies that never came
+                    for k in list(self.pending)[:5000]:
+                        del self.pending[k]
+                msg["id"] = self.next_id
+                msg_str = json.dumps(msg)
+            self.extension.send(msg_str)
+            return True
 
     def forward_to_controller(self, msg_str, target_id=None):
-        """Forward response from extension to controller(s)."""
+        """A reply goes to the controller that asked; a message without a known id (an event)
+        goes to every controller (all of them authenticated)."""
         with self.lock:
+            try:
+                msg = json.loads(msg_str)
+            except Exception:
+                msg = None
+            if isinstance(msg, dict) and msg.get("id") in self.pending:
+                ws, orig = self.pending.pop(msg["id"])
+                msg["id"] = orig
+                if not ws.closed:
+                    ws.send(json.dumps(msg))
+                return
             for c in self.controllers:
                 if not c.closed:
                     c.send(msg_str)
@@ -286,11 +326,15 @@ def handle_client(sock, addr):
         role = 'extension'
         # Authenticate extension connections (token required)
         if not _check_token(path or '/'):
-            log.warning("Auth rejected from %s (invalid token) path=%s bridge_token_len=%d", addr, path, len(WS_TOKEN))
+            log.warning("Auth rejected from %s (invalid token)", addr)
             ws.close()
             return
     else:
         role = 'controller'
+        if CONTROLLER_AUTH and not _check_token(path or '/'):
+            log.warning("Controller rejected from %s (invalid token)", addr)
+            ws.close()
+            return
 
     bridge.register(ws, role)
 
@@ -309,7 +353,7 @@ def handle_client(sock, addr):
                     bridge.forward_to_controller(msg_str)
                 else:
                     # Controller sends commands -> forward to extension
-                    if not bridge.forward_to_extension(msg_str):
+                    if not bridge.forward_to_extension(msg_str, sender=ws):
                         # Extension not connected
                         try:
                             msg = json.loads(msg_str)

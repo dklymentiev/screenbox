@@ -1,18 +1,18 @@
 {
-  "_generated": "2026-03-19T00:58:09.351908",
+  "_generated": "2026-12-11T22:55:28.755839",
   "_generator": "scripts/gen-docs.py",
   "package": {
     "name": "screenbox-mcp",
-    "version": "0.14.0"
+    "version": "0.17.0"
   },
   "stats": {
-    "files": 47,
-    "lines": 12040,
-    "classes": 25,
-    "functions": 45,
-    "tools": 17,
-    "api_endpoints": 31,
-    "config_vars": 13
+    "files": 50,
+    "lines": 13264,
+    "classes": 29,
+    "functions": 54,
+    "tools": 19,
+    "api_endpoints": 33,
+    "config_vars": 18
   },
   "architecture": {
     "layers": {
@@ -24,11 +24,14 @@
           "src/screenbox/catalog.py",
           "src/screenbox/events.py",
           "src/screenbox/globals.py",
+          "src/screenbox/knowledge_compiler.py",
+          "src/screenbox/llm_client.py",
           "src/screenbox/logger.py",
           "src/screenbox/request_context.py",
+          "src/screenbox/session_gc.py",
           "src/screenbox/vision.py"
         ],
-        "total_lines": 1290,
+        "total_lines": 1885,
         "classes": [
           {
             "name": "AccessGuard",
@@ -135,28 +138,97 @@
                 "doc": "Mark session as ended in the index."
               }
             ]
+          },
+          {
+            "name": "SessionTracker",
+            "line": 38,
+            "doc": "Tracks MCP session activity and runs periodic garbage collection.",
+            "methods": [
+              {
+                "name": "from_config",
+                "line": 64,
+                "doc": "Create from Screenbox config, with env-var overrides."
+              },
+              {
+                "name": "touch",
+                "line": 87,
+                "doc": "Record activity for a session (called on every /mcp request)."
+              },
+              {
+                "name": "run_gc",
+                "line": 96,
+                "doc": "Run the GC loop forever.  Intended to be spawned in a task group."
+              },
+              {
+                "name": "sweep",
+                "line": 115,
+                "doc": "One GC pass.  Returns number of sessions terminated."
+              }
+            ]
+          },
+          {
+            "name": "SessionActivityMiddleware",
+            "line": 219,
+            "doc": "Starlette middleware that records activity for MCP sessions.",
+            "methods": [
+              {
+                "name": "dispatch",
+                "line": 230,
+                "doc": ""
+              }
+            ]
           }
         ],
         "functions": [
           {
             "name": "get_logger",
-            "line": 86,
+            "line": 88,
             "doc": "Get or create an ActionLogger for a desktop session."
           },
           {
+            "name": "check_intent",
+            "line": 100,
+            "doc": "Check if intent is provided when require_intent is enabled."
+          },
+          {
             "name": "log_action",
-            "line": 98,
+            "line": 119,
             "doc": "Log a tool invocation to the desktop's action log."
           },
           {
             "name": "format_recent_actions",
-            "line": 115,
+            "line": 140,
             "doc": "Format last N actions as a compact [RECENT ACTIONS] block for injection."
           },
           {
             "name": "get_desktop",
-            "line": 148,
+            "line": 173,
             "doc": "Get Desktop interaction object, validating ID and state."
+          },
+          {
+            "name": "compile_from_log",
+            "line": 181,
+            "doc": "Compile action log entries into candidate knowledge facts via LLM."
+          },
+          {
+            "name": "preview_merge",
+            "line": 244,
+            "doc": "Compare candidate facts vs existing knowledge. Pure code, no LLM."
+          },
+          {
+            "name": "apply_merge",
+            "line": 297,
+            "doc": "Apply merged facts to KnowledgeStore."
+          },
+          {
+            "name": "is_configured",
+            "line": 24,
+            "doc": "Check if LLM client has an API key configured."
+          },
+          {
+            "name": "chat_completion",
+            "line": 29,
+            "doc": "Single-turn chat completion. Returns assistant message text."
           },
           {
             "name": "log_lifecycle",
@@ -230,7 +302,7 @@
           "src/screenbox/auth.py",
           "src/screenbox/auth_middleware.py"
         ],
-        "total_lines": 216,
+        "total_lines": 219,
         "classes": [
           {
             "name": "AuthError",
@@ -267,12 +339,12 @@
           },
           {
             "name": "AgentAuthMiddleware",
-            "line": 17,
+            "line": 18,
             "doc": "Extract X-API-Key from request, resolve to agent identity.",
             "methods": [
               {
                 "name": "dispatch",
-                "line": 24,
+                "line": 25,
                 "doc": ""
               }
             ]
@@ -358,182 +430,192 @@
         "files": [
           "src/screenbox/browser.py"
         ],
-        "total_lines": 668,
+        "total_lines": 781,
         "classes": [
           {
             "name": "BrowserClient",
-            "line": 22,
+            "line": 54,
             "doc": "Browser interaction for a Screenbox desktop.",
             "methods": [
               {
                 "name": "navigate",
-                "line": 60,
-                "doc": "Navigate Chrome to URL via extension."
+                "line": 88,
+                "doc": "Navigate the active tab to URL (chrome.tabs.update, nothing runs in the page)."
               },
               {
                 "name": "go_back",
-                "line": 94,
-                "doc": "Navigate back in browser history."
+                "line": 143,
+                "doc": "Back in history, with the keyboard (alt+Left)."
               },
               {
                 "name": "go_forward",
-                "line": 98,
-                "doc": "Navigate forward in browser history."
+                "line": 147,
+                "doc": "Forward in history, with the keyboard (alt+Right)."
               },
               {
                 "name": "wait_for",
-                "line": 102,
+                "line": 158,
                 "doc": "Wait for browser condition (url:, title:, selector:)."
               },
               {
                 "name": "get_tabs",
-                "line": 115,
-                "doc": "Get list of browser tabs via extension."
+                "line": 166,
+                "doc": ""
               },
               {
                 "name": "new_tab",
-                "line": 122,
-                "doc": "Open a new browser tab."
+                "line": 172,
+                "doc": ""
               },
               {
                 "name": "close_tab",
-                "line": 133,
-                "doc": "Close a browser tab."
+                "line": 186,
+                "doc": ""
               },
               {
                 "name": "switch_tab",
-                "line": 143,
-                "doc": "Switch to a specific browser tab."
+                "line": 197,
+                "doc": ""
               },
               {
                 "name": "page_map",
-                "line": 154,
-                "doc": "Get semantic structure of the page."
+                "line": 214,
+                "doc": "The page's controls, narrowed by the extension: with a dialog open, the dialog; off"
               },
               {
                 "name": "page_read",
-                "line": 185,
-                "doc": "Get full main content of the page as clean text."
+                "line": 233,
+                "doc": "The page's text (visible text of the body), up to max_chars."
               },
               {
                 "name": "view_read",
-                "line": 213,
-                "doc": "Get text of currently visible viewport area."
+                "line": 253,
+                "doc": "Text of the visible viewport, with scroll position and how much is below."
               },
               {
                 "name": "cursor_read",
-                "line": 231,
-                "doc": "Get innerText of DOM element under current mouse cursor."
-              },
-              {
-                "name": "ext_click",
-                "line": 262,
-                "doc": "Click element by CSS selector via extension."
-              },
-              {
-                "name": "ext_type",
-                "line": 275,
-                "doc": "Type text into element by CSS selector via extension."
+                "line": 271,
+                "doc": "What is under the mouse cursor: the element and what lies under it."
               },
               {
                 "name": "get_content",
-                "line": 284,
-                "doc": "Get text content of element or page via extension."
+                "line": 286,
+                "doc": "Text and html of one element (password values blanked). Bounded to 20k characters."
               },
               {
                 "name": "get_page_info",
-                "line": 300,
-                "doc": "Get page info (URL, title, elements, forms) via extension."
+                "line": 304,
+                "doc": "Address, title, scroll position, page height and what is below: a few numbers."
               },
               {
-                "name": "execute_js",
-                "line": 307,
-                "doc": "Execute JavaScript in page context via extension."
+                "name": "real_click",
+                "line": 487,
+                "doc": "Click a page element with the real mouse: by page_map number (element), visible text,"
+              },
+              {
+                "name": "ext_click",
+                "line": 538,
+                "doc": "click(selector): a real mouse click since 3.3 (there are no synthetic clicks)."
+              },
+              {
+                "name": "ext_type",
+                "line": 542,
+                "doc": "type(selector, text): click the field with the real mouse, then type with the keyboard."
+              },
+              {
+                "name": "attach_file",
+                "line": 576,
+                "doc": "Attach a file that is on the desktop to a page's file field, with real input:"
               },
               {
                 "name": "chrome_search",
-                "line": 341,
-                "doc": "Ctrl+F search in Chrome page."
+                "line": 637,
+                "doc": "Find text on the page and answer with the lines that hold it: a table row, a list"
+              },
+              {
+                "name": "execute_js",
+                "line": 664,
+                "doc": ""
               },
               {
                 "name": "get_cookies",
-                "line": 356,
-                "doc": "Get browser cookies, optionally filtered by URL."
+                "line": 667,
+                "doc": ""
               },
               {
                 "name": "set_cookies",
-                "line": 366,
-                "doc": "Set browser cookies."
+                "line": 670,
+                "doc": ""
               },
               {
                 "name": "clear_cookies",
-                "line": 373,
-                "doc": "Clear browser cookies, optionally for specific URL."
+                "line": 673,
+                "doc": ""
               },
               {
                 "name": "save_pdf",
-                "line": 459,
-                "doc": "Save current Chrome page as PDF via CDP."
+                "line": 676,
+                "doc": ""
               },
               {
                 "name": "dom_snapshot",
-                "line": 467,
-                "doc": "Get full DOM tree snapshot via CDP."
+                "line": 679,
+                "doc": ""
               },
               {
                 "name": "performance_metrics",
-                "line": 475,
-                "doc": "Get page performance metrics via CDP."
+                "line": 682,
+                "doc": ""
               },
               {
                 "name": "emulate_device",
-                "line": 482,
-                "doc": "Set device emulation via CDP."
+                "line": 685,
+                "doc": ""
               },
               {
                 "name": "set_geolocation",
-                "line": 497,
-                "doc": "Override geolocation via CDP."
+                "line": 689,
+                "doc": ""
               },
               {
                 "name": "ignore_ssl_errors",
-                "line": 507,
-                "doc": "Ignore or restore SSL certificate errors via CDP."
-              },
-              {
-                "name": "browser_screenshot",
-                "line": 519,
-                "doc": "Capture Chrome viewport screenshot via DevTools (no OS chrome)."
+                "line": 692,
+                "doc": ""
               },
               {
                 "name": "console_start",
-                "line": 534,
-                "doc": "Start capturing console logs by injecting a JS hook via CDP."
+                "line": 695,
+                "doc": ""
               },
               {
                 "name": "console_stop",
-                "line": 561,
-                "doc": "Stop capturing console logs and restore original methods."
+                "line": 698,
+                "doc": ""
               },
               {
                 "name": "console_get",
-                "line": 569,
-                "doc": "Get captured console logs."
+                "line": 701,
+                "doc": ""
               },
               {
                 "name": "network_get",
-                "line": 594,
-                "doc": "Get network requests via Performance API."
+                "line": 704,
+                "doc": ""
+              },
+              {
+                "name": "browser_screenshot",
+                "line": 711,
+                "doc": "The active tab's viewport as JPEG."
               },
               {
                 "name": "chrome_ready",
-                "line": 620,
-                "doc": "Quick check: is Chrome DevTools responding?"
+                "line": 745,
+                "doc": "Is the browser up with the extension connected?"
               },
               {
                 "name": "health_check",
-                "line": 633,
-                "doc": "Comprehensive health check: Xvnc, VNC, Chrome, WS bridge."
+                "line": 754,
+                "doc": "Xvnc, VNC, browser process, WS bridge, extension."
               }
             ]
           }
@@ -544,106 +626,111 @@
         "files": [
           "src/screenbox/config.py"
         ],
-        "total_lines": 180,
+        "total_lines": 199,
         "classes": [
           {
             "name": "Config",
-            "line": 43,
+            "line": 48,
             "doc": "Screenbox configuration.",
             "methods": [
               {
                 "name": "reload",
-                "line": 73,
+                "line": 78,
                 "doc": "Re-read config from disk (hot reload)."
               },
               {
                 "name": "get",
-                "line": 87,
+                "line": 92,
                 "doc": ""
               },
               {
                 "name": "viewport_width",
-                "line": 94,
+                "line": 99,
                 "doc": ""
               },
               {
                 "name": "viewport_height",
-                "line": 98,
+                "line": 103,
                 "doc": ""
               },
               {
                 "name": "max_desktops",
-                "line": 102,
+                "line": 107,
                 "doc": ""
               },
               {
                 "name": "memory_limit",
-                "line": 106,
+                "line": 111,
                 "doc": ""
               },
               {
                 "name": "image",
-                "line": 110,
+                "line": 115,
                 "doc": ""
               },
               {
                 "name": "docker_network",
-                "line": 114,
+                "line": 119,
                 "doc": ""
               },
               {
                 "name": "port_bind_address",
-                "line": 118,
+                "line": 123,
                 "doc": ""
               },
               {
+                "name": "desktop_dns",
+                "line": 127,
+                "doc": "Resolvers for desktop containers, in order."
+              },
+              {
                 "name": "look_factor",
-                "line": 122,
+                "line": 141,
                 "doc": "Factor for adaptive look radius: radius = min(screen_w, screen_h) * factor."
               },
               {
                 "name": "desktops_dir",
-                "line": 127,
+                "line": 146,
                 "doc": ""
               },
               {
                 "name": "logs_dir",
-                "line": 131,
+                "line": 150,
                 "doc": ""
               },
               {
                 "name": "snapshots_dir",
-                "line": 135,
+                "line": 154,
                 "doc": ""
               },
               {
                 "name": "desktop_dir",
-                "line": 138,
+                "line": 157,
                 "doc": "Get or create desktop data directory (metadata only, no bind mounts)."
               },
               {
                 "name": "snapshot_dir",
-                "line": 144,
+                "line": 163,
                 "doc": "Get or create snapshot directory for a desktop."
               },
               {
                 "name": "auto_snapshot_minutes",
-                "line": 151,
+                "line": 170,
                 "doc": ""
               },
               {
                 "name": "encrypt_snapshots",
-                "line": 155,
+                "line": 174,
                 "doc": ""
               },
               {
                 "name": "age_key_file",
-                "line": 159,
+                "line": 178,
                 "doc": ""
               },
               {
                 "name": "ensure_age_key",
-                "line": 162,
+                "line": 181,
                 "doc": "Get or create age encryption key. Returns path to key file."
               }
             ]
@@ -662,7 +749,7 @@
           "src/screenbox/desktop/input.py",
           "src/screenbox/desktop/ocr.py"
         ],
-        "total_lines": 2644,
+        "total_lines": 2703,
         "classes": [
           {
             "name": "Desktop",
@@ -676,42 +763,42 @@
               },
               {
                 "name": "screenshot",
-                "line": 189,
+                "line": 191,
                 "doc": "Capture clean desktop as JPEG (grid overlay auto-hidden if active)."
               },
               {
                 "name": "screenshot_base64",
-                "line": 234,
+                "line": 236,
                 "doc": "Capture screen as base64-encoded JPEG."
               },
               {
                 "name": "shell",
-                "line": 269,
+                "line": 271,
                 "doc": "Execute shell command inside the container."
               },
               {
                 "name": "record_start",
-                "line": 292,
+                "line": 294,
                 "doc": "Start screen recording using ffmpeg x11grab."
               },
               {
                 "name": "record_stop",
-                "line": 348,
+                "line": 350,
                 "doc": "Stop active screen recording."
               },
               {
                 "name": "record_status",
-                "line": 400,
+                "line": 402,
                 "doc": "Check if recording is active."
               },
               {
                 "name": "get_cursor_position",
-                "line": 412,
+                "line": 414,
                 "doc": "Get current cursor position."
               },
               {
                 "name": "get_mouse_pos",
-                "line": 422,
+                "line": 424,
                 "doc": "Get current mouse position."
               }
             ]
@@ -835,94 +922,100 @@
               },
               {
                 "name": "save_pdf",
-                "line": 71,
+                "line": 68,
                 "doc": ""
               },
               {
                 "name": "dom_snapshot",
-                "line": 74,
+                "line": 71,
                 "doc": ""
               },
               {
                 "name": "performance_metrics",
-                "line": 77,
+                "line": 74,
                 "doc": ""
               },
               {
                 "name": "emulate_device",
-                "line": 80,
+                "line": 77,
                 "doc": ""
               },
               {
                 "name": "set_geolocation",
-                "line": 83,
+                "line": 80,
                 "doc": ""
               },
               {
                 "name": "ignore_ssl_errors",
-                "line": 86,
+                "line": 83,
                 "doc": ""
               },
               {
                 "name": "health_check",
-                "line": 91,
+                "line": 88,
                 "doc": ""
               },
               {
                 "name": "chrome_ready",
-                "line": 94,
+                "line": 91,
                 "doc": ""
               },
               {
                 "name": "browser_screenshot",
-                "line": 99,
+                "line": 96,
                 "doc": ""
               },
               {
                 "name": "console_start",
-                "line": 102,
+                "line": 99,
                 "doc": ""
               },
               {
                 "name": "console_stop",
-                "line": 105,
+                "line": 102,
                 "doc": ""
               },
               {
                 "name": "console_get",
-                "line": 108,
+                "line": 105,
                 "doc": ""
               },
               {
                 "name": "network_get",
-                "line": 111,
+                "line": 108,
                 "doc": ""
               },
               {
                 "name": "chrome_search",
-                "line": 116,
+                "line": 113,
                 "doc": ""
               }
             ]
           },
           {
-            "name": "ExtensionClient",
+            "name": "ExtensionError",
             "line": 10,
+            "doc": "The extension answered with an error. A reply, not a transport failure: retrying the",
+            "methods": []
+          },
+          {
+            "name": "ExtensionClient",
+            "line": 40,
             "doc": "WebSocket client to communicate with Chrome extension via ws-bridge.",
             "methods": [
               {
                 "name": "send_command",
-                "line": 141,
+                "line": 171,
                 "doc": "Send command to extension and wait for response."
               },
               {
                 "name": "close",
-                "line": 170,
+                "line": 204,
                 "doc": ""
               },
               {
                 "name": "connected",
-                "line": 202,
+                "line": 236,
                 "doc": ""
               }
             ]
@@ -959,7 +1052,7 @@
               },
               {
                 "name": "menu_click",
-                "line": 196,
+                "line": 210,
                 "doc": "Navigate and click through a menu path like 'File > Save As'."
               }
             ]
@@ -1058,97 +1151,97 @@
               },
               {
                 "name": "type_text",
-                "line": 167,
+                "line": 179,
                 "doc": "Type text string. delay in ms between keystrokes."
               },
               {
                 "name": "key",
-                "line": 178,
+                "line": 190,
                 "doc": "Press key combination. E.g. 'ctrl+c', 'Return', 'alt+F4'."
               },
               {
                 "name": "scroll",
-                "line": 187,
+                "line": 199,
                 "doc": "Scroll. direction: up/down/left/right."
               },
               {
                 "name": "drag",
-                "line": 202,
+                "line": 214,
                 "doc": "Drag from (x1,y1) to (x2,y2)."
               },
               {
                 "name": "right_click",
-                "line": 215,
+                "line": 227,
                 "doc": "Right-click at (x, y)."
               },
               {
                 "name": "hover",
-                "line": 219,
+                "line": 231,
                 "doc": "Move mouse to (x, y) and optionally wait."
               },
               {
                 "name": "get_clipboard",
-                "line": 227,
+                "line": 239,
                 "doc": "Get clipboard content."
               },
               {
                 "name": "set_clipboard",
-                "line": 232,
+                "line": 244,
                 "doc": "Set clipboard content."
               },
               {
                 "name": "get_windows",
-                "line": 268,
+                "line": 280,
                 "doc": "List application windows (filters out panels, desktop, overlays)."
               },
               {
                 "name": "activate_window",
-                "line": 315,
+                "line": 327,
                 "doc": "Activate (focus) a window by ID. Uses active window if no ID given."
               },
               {
                 "name": "minimize_window",
-                "line": 322,
+                "line": 334,
                 "doc": "Minimize a window. Uses active window if no ID given."
               },
               {
                 "name": "get_windows_near",
-                "line": 329,
+                "line": 341,
                 "doc": "Get windows overlapping a circle around (x, y) with z-order."
               },
               {
                 "name": "maximize_window",
-                "line": 406,
+                "line": 418,
                 "doc": "Maximize the active window via key combo."
               },
               {
                 "name": "close_window",
-                "line": 410,
+                "line": 422,
                 "doc": "Close a window."
               },
               {
                 "name": "window_move",
-                "line": 417,
+                "line": 429,
                 "doc": "Move a window. If no window_id, moves active window."
               },
               {
                 "name": "window_restore",
-                "line": 424,
+                "line": 436,
                 "doc": "Restore minimized/maximized window to normal size."
               },
               {
                 "name": "show_desktop",
-                "line": 431,
+                "line": 443,
                 "doc": "Minimize all windows."
               },
               {
                 "name": "window_resize",
-                "line": 435,
+                "line": 447,
                 "doc": "Resize a window. If no window_id, resizes active window."
               },
               {
                 "name": "overlay_mode",
-                "line": 444,
+                "line": 456,
                 "doc": "Set click indicator display mode."
               }
             ]
@@ -1191,18 +1284,29 @@
             ]
           }
         ],
-        "functions": []
+        "functions": [
+          {
+            "name": "modal_note",
+            "line": 15,
+            "doc": "One line telling the agent a window is open over the page (Operator 3.3 W3)."
+          },
+          {
+            "name": "merge_reply",
+            "line": 23,
+            "doc": "The result of an Operator reply, with the page signals the reply carries next to it:"
+          }
+        ]
       },
       "api": {
         "files": [
           "src/screenbox/http_api.py"
         ],
-        "total_lines": 1151,
+        "total_lines": 1291,
         "classes": [],
         "functions": [
           {
             "name": "register",
-            "line": 108,
+            "line": 109,
             "doc": "Register all HTTP API routes on the FastMCP server."
           }
         ]
@@ -1300,179 +1404,196 @@
         "files": [
           "src/screenbox/manager.py"
         ],
-        "total_lines": 1342,
+        "total_lines": 1519,
         "classes": [
           {
+            "name": "DestroyRefused",
+            "line": 28,
+            "doc": "A destroy or delete_data call was refused by a safety guard.",
+            "methods": []
+          },
+          {
             "name": "DesktopState",
-            "line": 50,
+            "line": 83,
             "doc": "",
             "methods": []
           },
           {
             "name": "DesktopInfo",
-            "line": 65,
+            "line": 99,
             "doc": "",
             "methods": []
           },
           {
             "name": "DesktopManager",
-            "line": 85,
+            "line": 119,
             "doc": "Manages Docker containers as virtual desktops.",
             "methods": [
               {
                 "name": "list_desktops",
-                "line": 326,
+                "line": 414,
                 "doc": "List all desktops with their state."
               },
               {
                 "name": "create",
-                "line": 341,
+                "line": 429,
                 "doc": "Create and start a new desktop container."
               },
               {
                 "name": "destroy",
-                "line": 537,
-                "doc": "Stop and remove a desktop container."
+                "line": 627,
+                "doc": "Stop and remove a desktop container. Data is kept (state -> saved)."
+              },
+              {
+                "name": "delete_data",
+                "line": 644,
+                "doc": "Delete all saved data for a desktop (home volume + dossier)."
               },
               {
                 "name": "pause",
-                "line": 568,
+                "line": 711,
                 "doc": "Pause (freeze) a running desktop. Auto-saves snapshot first."
               },
               {
                 "name": "resume",
-                "line": 587,
+                "line": 730,
                 "doc": "Resume (unfreeze) a paused desktop."
               },
               {
                 "name": "stop",
-                "line": 615,
+                "line": 758,
                 "doc": "Stop a running desktop container."
               },
               {
                 "name": "start",
-                "line": 632,
+                "line": 775,
                 "doc": "Start a stopped desktop container."
               },
               {
                 "name": "snapshot",
-                "line": 649,
+                "line": 792,
                 "doc": "Save /home/screenbox from container as tar.gz snapshot."
               },
               {
                 "name": "restore",
-                "line": 717,
+                "line": 887,
                 "doc": "Restore /home/screenbox from a snapshot into a running container."
               },
               {
                 "name": "list_snapshots",
-                "line": 780,
+                "line": 950,
                 "doc": "List available snapshots for a desktop."
               },
               {
                 "name": "file_upload",
-                "line": 850,
+                "line": 1020,
                 "doc": "Upload file into container via docker cp."
               },
               {
                 "name": "file_download",
-                "line": 896,
+                "line": 1067,
                 "doc": "Download file from container via docker cp."
               },
               {
                 "name": "file_ls",
-                "line": 915,
+                "line": 1086,
                 "doc": "List files in container."
               },
               {
                 "name": "file_upload_tar",
-                "line": 934,
+                "line": 1105,
                 "doc": "Upload and extract a tar.gz archive into container."
               },
               {
                 "name": "disk_usage",
-                "line": 969,
+                "line": 1140,
                 "doc": "Get disk usage of key directories inside container."
               },
               {
                 "name": "snapshot_clone",
-                "line": 999,
+                "line": 1170,
                 "doc": "Clone a snapshot from one desktop to another."
               },
               {
                 "name": "get_memory_info",
-                "line": 1024,
+                "line": 1195,
                 "doc": "Read cgroup memory usage for a desktop container."
               },
               {
                 "name": "get",
-                "line": 1061,
+                "line": 1232,
                 "doc": "Get desktop info, refreshing state from Docker if stale."
               },
               {
                 "name": "touch",
-                "line": 1083,
+                "line": 1254,
                 "doc": "Update last_tool_call timestamp."
               },
               {
                 "name": "exec",
-                "line": 1089,
+                "line": 1260,
                 "doc": "Execute command inside a desktop container."
               },
               {
                 "name": "wait_ready",
-                "line": 1101,
+                "line": 1272,
                 "doc": "Wait for desktop core services: X display + ws-bridge."
               },
               {
                 "name": "lease_ttl",
-                "line": 1135,
+                "line": 1306,
                 "doc": "Lease TTL in seconds. 0 = no expiry."
               },
               {
                 "name": "acquire",
-                "line": 1139,
+                "line": 1310,
                 "doc": "Acquire exclusive lock on a desktop for an agent."
               },
               {
                 "name": "release",
-                "line": 1166,
+                "line": 1337,
                 "doc": "Release agent lock on a desktop."
               },
               {
                 "name": "heartbeat",
-                "line": 1183,
+                "line": 1354,
                 "doc": "Refresh agent lock timestamp (keep-alive)."
               },
               {
                 "name": "validate_session",
-                "line": 1191,
+                "line": 1362,
                 "doc": "Validate agent access and optionally session token."
               },
               {
                 "name": "smart_acquire",
-                "line": 1211,
+                "line": 1382,
                 "doc": "Smart acquire: reuse existing, pick idle, or fail with guidance."
               },
               {
                 "name": "delete_snapshots",
-                "line": 1260,
+                "line": 1431,
                 "doc": "Delete all snapshots for a desktop."
               },
               {
                 "name": "check_idle_desktops",
-                "line": 1271,
+                "line": 1442,
                 "doc": "Pause idle desktops and auto-release expired leases. Returns list of paused IDs."
               },
               {
                 "name": "start_idle_checker",
-                "line": 1328,
+                "line": 1505,
                 "doc": "Start background thread to check for idle desktops."
               }
             ]
           }
         ],
-        "functions": []
+        "functions": [
+          {
+            "name": "upload_by_exec",
+            "line": 47,
+            "doc": "Write a file into a container with plain `docker exec` and arguments only."
+          }
+        ]
       },
       "registry": {
         "files": [
@@ -1629,12 +1750,12 @@
         "files": [
           "src/screenbox/server.py"
         ],
-        "total_lines": 165,
+        "total_lines": 196,
         "classes": [],
         "functions": [
           {
             "name": "main",
-            "line": 131,
+            "line": 162,
             "doc": ""
           }
         ]
@@ -1657,7 +1778,7 @@
           "src/screenbox/tools/watch.py",
           "src/screenbox/tools/window.py"
         ],
-        "total_lines": 2953,
+        "total_lines": 3040,
         "classes": [],
         "functions": [
           {
@@ -1682,7 +1803,7 @@
           },
           {
             "name": "register",
-            "line": 7,
+            "line": 9,
             "doc": ""
           },
           {
@@ -1732,7 +1853,7 @@
           },
           {
             "name": "register",
-            "line": 45,
+            "line": 71,
             "doc": ""
           },
           {
@@ -1875,19 +1996,19 @@
         "classes": [
           {
             "name": "AgentAuthMiddleware",
-            "line": 17,
+            "line": 18,
             "doc": "Extract X-API-Key from request, resolve to agent identity.",
             "methods": [
               {
                 "name": "dispatch",
-                "line": 24,
+                "line": 25,
                 "doc": ""
               }
             ]
           }
         ],
         "functions": [],
-        "lines": 45
+        "lines": 48
       },
       "src/screenbox/beta/__init__.py": {
         "layer": "beta",
@@ -2002,184 +2123,194 @@
         "classes": [
           {
             "name": "BrowserClient",
-            "line": 22,
+            "line": 54,
             "doc": "Browser interaction for a Screenbox desktop.",
             "methods": [
               {
                 "name": "navigate",
-                "line": 60,
-                "doc": "Navigate Chrome to URL via extension."
+                "line": 88,
+                "doc": "Navigate the active tab to URL (chrome.tabs.update, nothing runs in the page)."
               },
               {
                 "name": "go_back",
-                "line": 94,
-                "doc": "Navigate back in browser history."
+                "line": 143,
+                "doc": "Back in history, with the keyboard (alt+Left)."
               },
               {
                 "name": "go_forward",
-                "line": 98,
-                "doc": "Navigate forward in browser history."
+                "line": 147,
+                "doc": "Forward in history, with the keyboard (alt+Right)."
               },
               {
                 "name": "wait_for",
-                "line": 102,
+                "line": 158,
                 "doc": "Wait for browser condition (url:, title:, selector:)."
               },
               {
                 "name": "get_tabs",
-                "line": 115,
-                "doc": "Get list of browser tabs via extension."
+                "line": 166,
+                "doc": ""
               },
               {
                 "name": "new_tab",
-                "line": 122,
-                "doc": "Open a new browser tab."
+                "line": 172,
+                "doc": ""
               },
               {
                 "name": "close_tab",
-                "line": 133,
-                "doc": "Close a browser tab."
+                "line": 186,
+                "doc": ""
               },
               {
                 "name": "switch_tab",
-                "line": 143,
-                "doc": "Switch to a specific browser tab."
+                "line": 197,
+                "doc": ""
               },
               {
                 "name": "page_map",
-                "line": 154,
-                "doc": "Get semantic structure of the page."
+                "line": 214,
+                "doc": "The page's controls, narrowed by the extension: with a dialog open, the dialog; off"
               },
               {
                 "name": "page_read",
-                "line": 185,
-                "doc": "Get full main content of the page as clean text."
+                "line": 233,
+                "doc": "The page's text (visible text of the body), up to max_chars."
               },
               {
                 "name": "view_read",
-                "line": 213,
-                "doc": "Get text of currently visible viewport area."
+                "line": 253,
+                "doc": "Text of the visible viewport, with scroll position and how much is below."
               },
               {
                 "name": "cursor_read",
-                "line": 231,
-                "doc": "Get innerText of DOM element under current mouse cursor."
-              },
-              {
-                "name": "ext_click",
-                "line": 262,
-                "doc": "Click element by CSS selector via extension."
-              },
-              {
-                "name": "ext_type",
-                "line": 275,
-                "doc": "Type text into element by CSS selector via extension."
+                "line": 271,
+                "doc": "What is under the mouse cursor: the element and what lies under it."
               },
               {
                 "name": "get_content",
-                "line": 284,
-                "doc": "Get text content of element or page via extension."
+                "line": 286,
+                "doc": "Text and html of one element (password values blanked). Bounded to 20k characters."
               },
               {
                 "name": "get_page_info",
-                "line": 300,
-                "doc": "Get page info (URL, title, elements, forms) via extension."
+                "line": 304,
+                "doc": "Address, title, scroll position, page height and what is below: a few numbers."
               },
               {
-                "name": "execute_js",
-                "line": 307,
-                "doc": "Execute JavaScript in page context via extension."
+                "name": "real_click",
+                "line": 487,
+                "doc": "Click a page element with the real mouse: by page_map number (element), visible text,"
+              },
+              {
+                "name": "ext_click",
+                "line": 538,
+                "doc": "click(selector): a real mouse click since 3.3 (there are no synthetic clicks)."
+              },
+              {
+                "name": "ext_type",
+                "line": 542,
+                "doc": "type(selector, text): click the field with the real mouse, then type with the keyboard."
+              },
+              {
+                "name": "attach_file",
+                "line": 576,
+                "doc": "Attach a file that is on the desktop to a page's file field, with real input:"
               },
               {
                 "name": "chrome_search",
-                "line": 341,
-                "doc": "Ctrl+F search in Chrome page."
+                "line": 637,
+                "doc": "Find text on the page and answer with the lines that hold it: a table row, a list"
+              },
+              {
+                "name": "execute_js",
+                "line": 664,
+                "doc": ""
               },
               {
                 "name": "get_cookies",
-                "line": 356,
-                "doc": "Get browser cookies, optionally filtered by URL."
+                "line": 667,
+                "doc": ""
               },
               {
                 "name": "set_cookies",
-                "line": 366,
-                "doc": "Set browser cookies."
+                "line": 670,
+                "doc": ""
               },
               {
                 "name": "clear_cookies",
-                "line": 373,
-                "doc": "Clear browser cookies, optionally for specific URL."
+                "line": 673,
+                "doc": ""
               },
               {
                 "name": "save_pdf",
-                "line": 459,
-                "doc": "Save current Chrome page as PDF via CDP."
+                "line": 676,
+                "doc": ""
               },
               {
                 "name": "dom_snapshot",
-                "line": 467,
-                "doc": "Get full DOM tree snapshot via CDP."
+                "line": 679,
+                "doc": ""
               },
               {
                 "name": "performance_metrics",
-                "line": 475,
-                "doc": "Get page performance metrics via CDP."
+                "line": 682,
+                "doc": ""
               },
               {
                 "name": "emulate_device",
-                "line": 482,
-                "doc": "Set device emulation via CDP."
+                "line": 685,
+                "doc": ""
               },
               {
                 "name": "set_geolocation",
-                "line": 497,
-                "doc": "Override geolocation via CDP."
+                "line": 689,
+                "doc": ""
               },
               {
                 "name": "ignore_ssl_errors",
-                "line": 507,
-                "doc": "Ignore or restore SSL certificate errors via CDP."
-              },
-              {
-                "name": "browser_screenshot",
-                "line": 519,
-                "doc": "Capture Chrome viewport screenshot via DevTools (no OS chrome)."
+                "line": 692,
+                "doc": ""
               },
               {
                 "name": "console_start",
-                "line": 534,
-                "doc": "Start capturing console logs by injecting a JS hook via CDP."
+                "line": 695,
+                "doc": ""
               },
               {
                 "name": "console_stop",
-                "line": 561,
-                "doc": "Stop capturing console logs and restore original methods."
+                "line": 698,
+                "doc": ""
               },
               {
                 "name": "console_get",
-                "line": 569,
-                "doc": "Get captured console logs."
+                "line": 701,
+                "doc": ""
               },
               {
                 "name": "network_get",
-                "line": 594,
-                "doc": "Get network requests via Performance API."
+                "line": 704,
+                "doc": ""
+              },
+              {
+                "name": "browser_screenshot",
+                "line": 711,
+                "doc": "The active tab's viewport as JPEG."
               },
               {
                 "name": "chrome_ready",
-                "line": 620,
-                "doc": "Quick check: is Chrome DevTools responding?"
+                "line": 745,
+                "doc": "Is the browser up with the extension connected?"
               },
               {
                 "name": "health_check",
-                "line": 633,
-                "doc": "Comprehensive health check: Xvnc, VNC, Chrome, WS bridge."
+                "line": 754,
+                "doc": "Xvnc, VNC, browser process, WS bridge, extension."
               }
             ]
           }
         ],
         "functions": [],
-        "lines": 668
+        "lines": 781
       },
       "src/screenbox/catalog.py": {
         "layer": "core",
@@ -2194,109 +2325,114 @@
         "classes": [
           {
             "name": "Config",
-            "line": 43,
+            "line": 48,
             "doc": "Screenbox configuration.",
             "methods": [
               {
                 "name": "reload",
-                "line": 73,
+                "line": 78,
                 "doc": "Re-read config from disk (hot reload)."
               },
               {
                 "name": "get",
-                "line": 87,
+                "line": 92,
                 "doc": ""
               },
               {
                 "name": "viewport_width",
-                "line": 94,
+                "line": 99,
                 "doc": ""
               },
               {
                 "name": "viewport_height",
-                "line": 98,
+                "line": 103,
                 "doc": ""
               },
               {
                 "name": "max_desktops",
-                "line": 102,
+                "line": 107,
                 "doc": ""
               },
               {
                 "name": "memory_limit",
-                "line": 106,
+                "line": 111,
                 "doc": ""
               },
               {
                 "name": "image",
-                "line": 110,
+                "line": 115,
                 "doc": ""
               },
               {
                 "name": "docker_network",
-                "line": 114,
+                "line": 119,
                 "doc": ""
               },
               {
                 "name": "port_bind_address",
-                "line": 118,
+                "line": 123,
                 "doc": ""
               },
               {
+                "name": "desktop_dns",
+                "line": 127,
+                "doc": "Resolvers for desktop containers, in order."
+              },
+              {
                 "name": "look_factor",
-                "line": 122,
+                "line": 141,
                 "doc": "Factor for adaptive look radius: radius = min(screen_w, screen_h) * factor."
               },
               {
                 "name": "desktops_dir",
-                "line": 127,
+                "line": 146,
                 "doc": ""
               },
               {
                 "name": "logs_dir",
-                "line": 131,
+                "line": 150,
                 "doc": ""
               },
               {
                 "name": "snapshots_dir",
-                "line": 135,
+                "line": 154,
                 "doc": ""
               },
               {
                 "name": "desktop_dir",
-                "line": 138,
+                "line": 157,
                 "doc": "Get or create desktop data directory (metadata only, no bind mounts)."
               },
               {
                 "name": "snapshot_dir",
-                "line": 144,
+                "line": 163,
                 "doc": "Get or create snapshot directory for a desktop."
               },
               {
                 "name": "auto_snapshot_minutes",
-                "line": 151,
+                "line": 170,
                 "doc": ""
               },
               {
                 "name": "encrypt_snapshots",
-                "line": 155,
+                "line": 174,
                 "doc": ""
               },
               {
                 "name": "age_key_file",
-                "line": 159,
+                "line": 178,
                 "doc": ""
               },
               {
                 "name": "ensure_age_key",
-                "line": 162,
+                "line": 181,
                 "doc": "Get or create age encryption key. Returns path to key file."
               }
             ]
           }
         ],
         "functions": [],
-        "lines": 180
+        "lines": 199
       },
       "src/screenbox/desktop/__init__.py": {
         "layer": "desktop",
@@ -2314,49 +2450,49 @@
               },
               {
                 "name": "screenshot",
-                "line": 189,
+                "line": 191,
                 "doc": "Capture clean desktop as JPEG (grid overlay auto-hidden if active)."
               },
               {
                 "name": "screenshot_base64",
-                "line": 234,
+                "line": 236,
                 "doc": "Capture screen as base64-encoded JPEG."
               },
               {
                 "name": "shell",
-                "line": 269,
+                "line": 271,
                 "doc": "Execute shell command inside the container."
               },
               {
                 "name": "record_start",
-                "line": 292,
+                "line": 294,
                 "doc": "Start screen recording using ffmpeg x11grab."
               },
               {
                 "name": "record_stop",
-                "line": 348,
+                "line": 350,
                 "doc": "Stop active screen recording."
               },
               {
                 "name": "record_status",
-                "line": 400,
+                "line": 402,
                 "doc": "Check if recording is active."
               },
               {
                 "name": "get_cursor_position",
-                "line": 412,
+                "line": 414,
                 "doc": "Get current cursor position."
               },
               {
                 "name": "get_mouse_pos",
-                "line": 422,
+                "line": 424,
                 "doc": "Get current mouse position."
               }
             ]
           }
         ],
         "functions": [],
-        "lines": 428
+        "lines": 430
       },
       "src/screenbox/desktop/a11y.py": {
         "layer": "desktop",
@@ -2489,109 +2625,126 @@
               },
               {
                 "name": "save_pdf",
-                "line": 71,
+                "line": 68,
                 "doc": ""
               },
               {
                 "name": "dom_snapshot",
-                "line": 74,
+                "line": 71,
                 "doc": ""
               },
               {
                 "name": "performance_metrics",
-                "line": 77,
+                "line": 74,
                 "doc": ""
               },
               {
                 "name": "emulate_device",
-                "line": 80,
+                "line": 77,
                 "doc": ""
               },
               {
                 "name": "set_geolocation",
-                "line": 83,
+                "line": 80,
                 "doc": ""
               },
               {
                 "name": "ignore_ssl_errors",
-                "line": 86,
+                "line": 83,
                 "doc": ""
               },
               {
                 "name": "health_check",
-                "line": 91,
+                "line": 88,
                 "doc": ""
               },
               {
                 "name": "chrome_ready",
-                "line": 94,
+                "line": 91,
                 "doc": ""
               },
               {
                 "name": "browser_screenshot",
-                "line": 99,
+                "line": 96,
                 "doc": ""
               },
               {
                 "name": "console_start",
-                "line": 102,
+                "line": 99,
                 "doc": ""
               },
               {
                 "name": "console_stop",
-                "line": 105,
+                "line": 102,
                 "doc": ""
               },
               {
                 "name": "console_get",
-                "line": 108,
+                "line": 105,
                 "doc": ""
               },
               {
                 "name": "network_get",
-                "line": 111,
+                "line": 108,
                 "doc": ""
               },
               {
                 "name": "chrome_search",
-                "line": 116,
+                "line": 113,
                 "doc": ""
               }
             ]
           }
         ],
         "functions": [],
-        "lines": 118
+        "lines": 115
       },
       "src/screenbox/desktop/ext_client.py": {
         "layer": "desktop",
         "imports": [],
         "classes": [
           {
-            "name": "ExtensionClient",
+            "name": "ExtensionError",
             "line": 10,
+            "doc": "The extension answered with an error. A reply, not a transport failure: retrying the",
+            "methods": []
+          },
+          {
+            "name": "ExtensionClient",
+            "line": 40,
             "doc": "WebSocket client to communicate with Chrome extension via ws-bridge.",
             "methods": [
               {
                 "name": "send_command",
-                "line": 141,
+                "line": 171,
                 "doc": "Send command to extension and wait for response."
               },
               {
                 "name": "close",
-                "line": 170,
+                "line": 204,
                 "doc": ""
               },
               {
                 "name": "connected",
-                "line": 202,
+                "line": 236,
                 "doc": ""
               }
             ]
           }
         ],
-        "functions": [],
-        "lines": 204
+        "functions": [
+          {
+            "name": "modal_note",
+            "line": 15,
+            "doc": "One line telling the agent a window is open over the page (Operator 3.3 W3)."
+          },
+          {
+            "name": "merge_reply",
+            "line": 23,
+            "doc": "The result of an Operator reply, with the page signals the reply carries next to it:"
+          }
+        ],
+        "lines": 238
       },
       "src/screenbox/desktop/find.py": {
         "layer": "desktop",
@@ -2629,14 +2782,14 @@
               },
               {
                 "name": "menu_click",
-                "line": 196,
+                "line": 210,
                 "doc": "Navigate and click through a menu path like 'File > Save As'."
               }
             ]
           }
         ],
         "functions": [],
-        "lines": 280
+        "lines": 294
       },
       "src/screenbox/desktop/grid.py": {
         "layer": "desktop",
@@ -2744,104 +2897,104 @@
               },
               {
                 "name": "type_text",
-                "line": 167,
+                "line": 179,
                 "doc": "Type text string. delay in ms between keystrokes."
               },
               {
                 "name": "key",
-                "line": 178,
+                "line": 190,
                 "doc": "Press key combination. E.g. 'ctrl+c', 'Return', 'alt+F4'."
               },
               {
                 "name": "scroll",
-                "line": 187,
+                "line": 199,
                 "doc": "Scroll. direction: up/down/left/right."
               },
               {
                 "name": "drag",
-                "line": 202,
+                "line": 214,
                 "doc": "Drag from (x1,y1) to (x2,y2)."
               },
               {
                 "name": "right_click",
-                "line": 215,
+                "line": 227,
                 "doc": "Right-click at (x, y)."
               },
               {
                 "name": "hover",
-                "line": 219,
+                "line": 231,
                 "doc": "Move mouse to (x, y) and optionally wait."
               },
               {
                 "name": "get_clipboard",
-                "line": 227,
+                "line": 239,
                 "doc": "Get clipboard content."
               },
               {
                 "name": "set_clipboard",
-                "line": 232,
+                "line": 244,
                 "doc": "Set clipboard content."
               },
               {
                 "name": "get_windows",
-                "line": 268,
+                "line": 280,
                 "doc": "List application windows (filters out panels, desktop, overlays)."
               },
               {
                 "name": "activate_window",
-                "line": 315,
+                "line": 327,
                 "doc": "Activate (focus) a window by ID. Uses active window if no ID given."
               },
               {
                 "name": "minimize_window",
-                "line": 322,
+                "line": 334,
                 "doc": "Minimize a window. Uses active window if no ID given."
               },
               {
                 "name": "get_windows_near",
-                "line": 329,
+                "line": 341,
                 "doc": "Get windows overlapping a circle around (x, y) with z-order."
               },
               {
                 "name": "maximize_window",
-                "line": 406,
+                "line": 418,
                 "doc": "Maximize the active window via key combo."
               },
               {
                 "name": "close_window",
-                "line": 410,
+                "line": 422,
                 "doc": "Close a window."
               },
               {
                 "name": "window_move",
-                "line": 417,
+                "line": 429,
                 "doc": "Move a window. If no window_id, moves active window."
               },
               {
                 "name": "window_restore",
-                "line": 424,
+                "line": 436,
                 "doc": "Restore minimized/maximized window to normal size."
               },
               {
                 "name": "show_desktop",
-                "line": 431,
+                "line": 443,
                 "doc": "Minimize all windows."
               },
               {
                 "name": "window_resize",
-                "line": 435,
+                "line": 447,
                 "doc": "Resize a window. If no window_id, resizes active window."
               },
               {
                 "name": "overlay_mode",
-                "line": 444,
+                "line": 456,
                 "doc": "Set click indicator display mode."
               }
             ]
           }
         ],
         "functions": [],
-        "lines": 461
+        "lines": 473
       },
       "src/screenbox/desktop/ocr.py": {
         "layer": "desktop",
@@ -2930,26 +3083,31 @@
         "functions": [
           {
             "name": "get_logger",
-            "line": 86,
+            "line": 88,
             "doc": "Get or create an ActionLogger for a desktop session."
           },
           {
+            "name": "check_intent",
+            "line": 100,
+            "doc": "Check if intent is provided when require_intent is enabled."
+          },
+          {
             "name": "log_action",
-            "line": 98,
+            "line": 119,
             "doc": "Log a tool invocation to the desktop's action log."
           },
           {
             "name": "format_recent_actions",
-            "line": 115,
+            "line": 140,
             "doc": "Format last N actions as a compact [RECENT ACTIONS] block for injection."
           },
           {
             "name": "get_desktop",
-            "line": 148,
+            "line": 173,
             "doc": "Get Desktop interaction object, validating ID and state."
           }
         ],
-        "lines": 349
+        "lines": 282
       },
       "src/screenbox/http_api.py": {
         "layer": "api",
@@ -2958,11 +3116,11 @@
         "functions": [
           {
             "name": "register",
-            "line": 108,
+            "line": 109,
             "doc": "Register all HTTP API routes on the FastMCP server."
           }
         ],
-        "lines": 1151
+        "lines": 1291
       },
       "src/screenbox/knowledge.py": {
         "layer": "knowledge",
@@ -3052,6 +3210,47 @@
         ],
         "lines": 583
       },
+      "src/screenbox/knowledge_compiler.py": {
+        "layer": "core",
+        "imports": [],
+        "classes": [],
+        "functions": [
+          {
+            "name": "compile_from_log",
+            "line": 181,
+            "doc": "Compile action log entries into candidate knowledge facts via LLM."
+          },
+          {
+            "name": "preview_merge",
+            "line": 244,
+            "doc": "Compare candidate facts vs existing knowledge. Pure code, no LLM."
+          },
+          {
+            "name": "apply_merge",
+            "line": 297,
+            "doc": "Apply merged facts to KnowledgeStore."
+          }
+        ],
+        "lines": 358
+      },
+      "src/screenbox/llm_client.py": {
+        "layer": "core",
+        "imports": [],
+        "classes": [],
+        "functions": [
+          {
+            "name": "is_configured",
+            "line": 24,
+            "doc": "Check if LLM client has an API key configured."
+          },
+          {
+            "name": "chat_completion",
+            "line": 29,
+            "doc": "Single-turn chat completion. Returns assistant message text."
+          }
+        ],
+        "lines": 68
+      },
       "src/screenbox/logger.py": {
         "layer": "core",
         "imports": [],
@@ -3093,177 +3292,194 @@
         "imports": [],
         "classes": [
           {
+            "name": "DestroyRefused",
+            "line": 28,
+            "doc": "A destroy or delete_data call was refused by a safety guard.",
+            "methods": []
+          },
+          {
             "name": "DesktopState",
-            "line": 50,
+            "line": 83,
             "doc": "",
             "methods": []
           },
           {
             "name": "DesktopInfo",
-            "line": 65,
+            "line": 99,
             "doc": "",
             "methods": []
           },
           {
             "name": "DesktopManager",
-            "line": 85,
+            "line": 119,
             "doc": "Manages Docker containers as virtual desktops.",
             "methods": [
               {
                 "name": "list_desktops",
-                "line": 326,
+                "line": 414,
                 "doc": "List all desktops with their state."
               },
               {
                 "name": "create",
-                "line": 341,
+                "line": 429,
                 "doc": "Create and start a new desktop container."
               },
               {
                 "name": "destroy",
-                "line": 537,
-                "doc": "Stop and remove a desktop container."
+                "line": 627,
+                "doc": "Stop and remove a desktop container. Data is kept (state -> saved)."
+              },
+              {
+                "name": "delete_data",
+                "line": 644,
+                "doc": "Delete all saved data for a desktop (home volume + dossier)."
               },
               {
                 "name": "pause",
-                "line": 568,
+                "line": 711,
                 "doc": "Pause (freeze) a running desktop. Auto-saves snapshot first."
               },
               {
                 "name": "resume",
-                "line": 587,
+                "line": 730,
                 "doc": "Resume (unfreeze) a paused desktop."
               },
               {
                 "name": "stop",
-                "line": 615,
+                "line": 758,
                 "doc": "Stop a running desktop container."
               },
               {
                 "name": "start",
-                "line": 632,
+                "line": 775,
                 "doc": "Start a stopped desktop container."
               },
               {
                 "name": "snapshot",
-                "line": 649,
+                "line": 792,
                 "doc": "Save /home/screenbox from container as tar.gz snapshot."
               },
               {
                 "name": "restore",
-                "line": 717,
+                "line": 887,
                 "doc": "Restore /home/screenbox from a snapshot into a running container."
               },
               {
                 "name": "list_snapshots",
-                "line": 780,
+                "line": 950,
                 "doc": "List available snapshots for a desktop."
               },
               {
                 "name": "file_upload",
-                "line": 850,
+                "line": 1020,
                 "doc": "Upload file into container via docker cp."
               },
               {
                 "name": "file_download",
-                "line": 896,
+                "line": 1067,
                 "doc": "Download file from container via docker cp."
               },
               {
                 "name": "file_ls",
-                "line": 915,
+                "line": 1086,
                 "doc": "List files in container."
               },
               {
                 "name": "file_upload_tar",
-                "line": 934,
+                "line": 1105,
                 "doc": "Upload and extract a tar.gz archive into container."
               },
               {
                 "name": "disk_usage",
-                "line": 969,
+                "line": 1140,
                 "doc": "Get disk usage of key directories inside container."
               },
               {
                 "name": "snapshot_clone",
-                "line": 999,
+                "line": 1170,
                 "doc": "Clone a snapshot from one desktop to another."
               },
               {
                 "name": "get_memory_info",
-                "line": 1024,
+                "line": 1195,
                 "doc": "Read cgroup memory usage for a desktop container."
               },
               {
                 "name": "get",
-                "line": 1061,
+                "line": 1232,
                 "doc": "Get desktop info, refreshing state from Docker if stale."
               },
               {
                 "name": "touch",
-                "line": 1083,
+                "line": 1254,
                 "doc": "Update last_tool_call timestamp."
               },
               {
                 "name": "exec",
-                "line": 1089,
+                "line": 1260,
                 "doc": "Execute command inside a desktop container."
               },
               {
                 "name": "wait_ready",
-                "line": 1101,
+                "line": 1272,
                 "doc": "Wait for desktop core services: X display + ws-bridge."
               },
               {
                 "name": "lease_ttl",
-                "line": 1135,
+                "line": 1306,
                 "doc": "Lease TTL in seconds. 0 = no expiry."
               },
               {
                 "name": "acquire",
-                "line": 1139,
+                "line": 1310,
                 "doc": "Acquire exclusive lock on a desktop for an agent."
               },
               {
                 "name": "release",
-                "line": 1166,
+                "line": 1337,
                 "doc": "Release agent lock on a desktop."
               },
               {
                 "name": "heartbeat",
-                "line": 1183,
+                "line": 1354,
                 "doc": "Refresh agent lock timestamp (keep-alive)."
               },
               {
                 "name": "validate_session",
-                "line": 1191,
+                "line": 1362,
                 "doc": "Validate agent access and optionally session token."
               },
               {
                 "name": "smart_acquire",
-                "line": 1211,
+                "line": 1382,
                 "doc": "Smart acquire: reuse existing, pick idle, or fail with guidance."
               },
               {
                 "name": "delete_snapshots",
-                "line": 1260,
+                "line": 1431,
                 "doc": "Delete all snapshots for a desktop."
               },
               {
                 "name": "check_idle_desktops",
-                "line": 1271,
+                "line": 1442,
                 "doc": "Pause idle desktops and auto-release expired leases. Returns list of paused IDs."
               },
               {
                 "name": "start_idle_checker",
-                "line": 1328,
+                "line": 1505,
                 "doc": "Start background thread to check for idle desktops."
               }
             ]
           }
         ],
-        "functions": [],
-        "lines": 1342
+        "functions": [
+          {
+            "name": "upload_by_exec",
+            "line": 47,
+            "doc": "Write a file into a container with plain `docker exec` and arguments only."
+          }
+        ],
+        "lines": 1519
       },
       "src/screenbox/registry.py": {
         "layer": "registry",
@@ -3465,11 +3681,58 @@
         "functions": [
           {
             "name": "main",
-            "line": 131,
+            "line": 162,
             "doc": ""
           }
         ],
-        "lines": 165
+        "lines": 196
+      },
+      "src/screenbox/session_gc.py": {
+        "layer": "core",
+        "imports": [],
+        "classes": [
+          {
+            "name": "SessionTracker",
+            "line": 38,
+            "doc": "Tracks MCP session activity and runs periodic garbage collection.",
+            "methods": [
+              {
+                "name": "from_config",
+                "line": 64,
+                "doc": "Create from Screenbox config, with env-var overrides."
+              },
+              {
+                "name": "touch",
+                "line": 87,
+                "doc": "Record activity for a session (called on every /mcp request)."
+              },
+              {
+                "name": "run_gc",
+                "line": 96,
+                "doc": "Run the GC loop forever.  Intended to be spawned in a task group."
+              },
+              {
+                "name": "sweep",
+                "line": 115,
+                "doc": "One GC pass.  Returns number of sessions terminated."
+              }
+            ]
+          },
+          {
+            "name": "SessionActivityMiddleware",
+            "line": 219,
+            "doc": "Starlette middleware that records activity for MCP sessions.",
+            "methods": [
+              {
+                "name": "dispatch",
+                "line": 230,
+                "doc": ""
+              }
+            ]
+          }
+        ],
+        "functions": [],
+        "lines": 236
       },
       "src/screenbox/tools/__init__.py": {
         "layer": "tools",
@@ -3514,11 +3777,11 @@
         "functions": [
           {
             "name": "register",
-            "line": 7,
+            "line": 9,
             "doc": ""
           }
         ],
-        "lines": 166
+        "lines": 119
       },
       "src/screenbox/tools/click.py": {
         "layer": "tools",
@@ -3564,7 +3827,7 @@
             "doc": ""
           }
         ],
-        "lines": 333
+        "lines": 328
       },
       "src/screenbox/tools/help.py": {
         "layer": "tools",
@@ -3616,7 +3879,7 @@
             "doc": ""
           }
         ],
-        "lines": 187
+        "lines": 291
       },
       "src/screenbox/tools/look.py": {
         "layer": "tools",
@@ -3652,7 +3915,7 @@
             "doc": ""
           }
         ],
-        "lines": 838
+        "lines": 837
       },
       "src/screenbox/tools/screenshot.py": {
         "layer": "tools",
@@ -3661,11 +3924,11 @@
         "functions": [
           {
             "name": "register",
-            "line": 45,
+            "line": 71,
             "doc": ""
           }
         ],
-        "lines": 244
+        "lines": 280
       },
       "src/screenbox/tools/watch.py": {
         "layer": "tools",
@@ -3741,7 +4004,7 @@
           },
           {
             "name": "actions",
-            "type": "str"
+            "type": "str | list[dict]"
           },
           {
             "name": "intent",
@@ -3756,7 +4019,7 @@
       },
       {
         "name": "desktop_chrome",
-        "description": "Chrome browser operations.",
+        "description": "Chrome on the desktop: read pages, manage tabs, click and type with real input.",
         "category": "chrome",
         "parameters": [
           {
@@ -3772,11 +4035,15 @@
             "type": "str"
           },
           {
+            "name": "selector",
+            "type": "str"
+          },
+          {
             "name": "script",
             "type": "str"
           },
           {
-            "name": "selector",
+            "name": "path",
             "type": "str"
           },
           {
@@ -3792,48 +4059,20 @@
             "type": "str"
           },
           {
-            "name": "cookies_json",
-            "type": "str"
-          },
-          {
             "name": "condition",
             "type": "str"
-          },
-          {
-            "name": "ignore",
-            "type": "bool"
           },
           {
             "name": "clear",
             "type": "bool"
           },
           {
-            "name": "width",
+            "name": "element",
             "type": "int"
           },
           {
-            "name": "height",
-            "type": "int"
-          },
-          {
-            "name": "scale",
-            "type": "float"
-          },
-          {
-            "name": "mobile",
+            "name": "all",
             "type": "bool"
-          },
-          {
-            "name": "user_agent",
-            "type": "str"
-          },
-          {
-            "name": "latitude",
-            "type": "float"
-          },
-          {
-            "name": "longitude",
-            "type": "float"
           },
           {
             "name": "intent",
@@ -3844,7 +4083,7 @@
             "type": "str"
           }
         ],
-        "source": "src/screenbox/tools/chrome.py:10"
+        "source": "src/screenbox/tools/chrome.py:12"
       },
       {
         "name": "desktop_click",
@@ -4210,6 +4449,70 @@
         "source": "src/screenbox/tools/knowledge_tools.py:62"
       },
       {
+        "name": "desktop_compile_knowledge",
+        "description": "Compile action logs into knowledge facts using LLM.",
+        "category": "knowledge_tools",
+        "parameters": [
+          {
+            "name": "desktop_id",
+            "type": "str"
+          },
+          {
+            "name": "session_id",
+            "type": "str"
+          },
+          {
+            "name": "task",
+            "type": "str"
+          },
+          {
+            "name": "intent",
+            "type": "str"
+          },
+          {
+            "name": "step",
+            "type": "str"
+          }
+        ],
+        "source": "src/screenbox/tools/knowledge_tools.py:189"
+      },
+      {
+        "name": "desktop_merge_knowledge",
+        "description": "Preview or apply merge of compiled knowledge facts.",
+        "category": "knowledge_tools",
+        "parameters": [
+          {
+            "name": "desktop_id",
+            "type": "str"
+          },
+          {
+            "name": "facts",
+            "type": "str"
+          },
+          {
+            "name": "target",
+            "type": "str"
+          },
+          {
+            "name": "kind",
+            "type": "str"
+          },
+          {
+            "name": "mode",
+            "type": "str"
+          },
+          {
+            "name": "intent",
+            "type": "str"
+          },
+          {
+            "name": "step",
+            "type": "str"
+          }
+        ],
+        "source": "src/screenbox/tools/knowledge_tools.py:251"
+      },
+      {
         "name": "desktop_look",
         "description": "OCR around grid cell or cursor. Returns REAL screen coordinates for clicking.",
         "category": "look",
@@ -4387,7 +4690,7 @@
             "type": "Optional[str]"
           }
         ],
-        "source": "src/screenbox/tools/manage.py:202"
+        "source": "src/screenbox/tools/manage.py:216"
       },
       {
         "name": "desktop_screenshot",
@@ -4427,7 +4730,7 @@
             "type": "str"
           }
         ],
-        "source": "src/screenbox/tools/screenshot.py:159"
+        "source": "src/screenbox/tools/screenshot.py:185"
       },
       {
         "name": "desktop_wait_stable",
@@ -4543,7 +4846,7 @@
             },
             {
               "name": "actions",
-              "type": "str"
+              "type": "str | list[dict]"
             },
             {
               "name": "intent",
@@ -4560,7 +4863,7 @@
       "chrome": [
         {
           "name": "desktop_chrome",
-          "description": "Chrome browser operations.",
+          "description": "Chrome on the desktop: read pages, manage tabs, click and type with real input.",
           "category": "chrome",
           "parameters": [
             {
@@ -4576,11 +4879,15 @@
               "type": "str"
             },
             {
+              "name": "selector",
+              "type": "str"
+            },
+            {
               "name": "script",
               "type": "str"
             },
             {
-              "name": "selector",
+              "name": "path",
               "type": "str"
             },
             {
@@ -4596,48 +4903,20 @@
               "type": "str"
             },
             {
-              "name": "cookies_json",
-              "type": "str"
-            },
-            {
               "name": "condition",
               "type": "str"
-            },
-            {
-              "name": "ignore",
-              "type": "bool"
             },
             {
               "name": "clear",
               "type": "bool"
             },
             {
-              "name": "width",
+              "name": "element",
               "type": "int"
             },
             {
-              "name": "height",
-              "type": "int"
-            },
-            {
-              "name": "scale",
-              "type": "float"
-            },
-            {
-              "name": "mobile",
+              "name": "all",
               "type": "bool"
-            },
-            {
-              "name": "user_agent",
-              "type": "str"
-            },
-            {
-              "name": "latitude",
-              "type": "float"
-            },
-            {
-              "name": "longitude",
-              "type": "float"
             },
             {
               "name": "intent",
@@ -4648,7 +4927,7 @@
               "type": "str"
             }
           ],
-          "source": "src/screenbox/tools/chrome.py:10"
+          "source": "src/screenbox/tools/chrome.py:12"
         }
       ],
       "click": [
@@ -5024,6 +5303,70 @@
             }
           ],
           "source": "src/screenbox/tools/knowledge_tools.py:62"
+        },
+        {
+          "name": "desktop_compile_knowledge",
+          "description": "Compile action logs into knowledge facts using LLM.",
+          "category": "knowledge_tools",
+          "parameters": [
+            {
+              "name": "desktop_id",
+              "type": "str"
+            },
+            {
+              "name": "session_id",
+              "type": "str"
+            },
+            {
+              "name": "task",
+              "type": "str"
+            },
+            {
+              "name": "intent",
+              "type": "str"
+            },
+            {
+              "name": "step",
+              "type": "str"
+            }
+          ],
+          "source": "src/screenbox/tools/knowledge_tools.py:189"
+        },
+        {
+          "name": "desktop_merge_knowledge",
+          "description": "Preview or apply merge of compiled knowledge facts.",
+          "category": "knowledge_tools",
+          "parameters": [
+            {
+              "name": "desktop_id",
+              "type": "str"
+            },
+            {
+              "name": "facts",
+              "type": "str"
+            },
+            {
+              "name": "target",
+              "type": "str"
+            },
+            {
+              "name": "kind",
+              "type": "str"
+            },
+            {
+              "name": "mode",
+              "type": "str"
+            },
+            {
+              "name": "intent",
+              "type": "str"
+            },
+            {
+              "name": "step",
+              "type": "str"
+            }
+          ],
+          "source": "src/screenbox/tools/knowledge_tools.py:251"
         }
       ],
       "look": [
@@ -5207,7 +5550,7 @@
               "type": "Optional[str]"
             }
           ],
-          "source": "src/screenbox/tools/manage.py:202"
+          "source": "src/screenbox/tools/manage.py:216"
         }
       ],
       "screenshot": [
@@ -5249,7 +5592,7 @@
               "type": "str"
             }
           ],
-          "source": "src/screenbox/tools/screenshot.py:159"
+          "source": "src/screenbox/tools/screenshot.py:185"
         }
       ],
       "watch": [
@@ -5535,6 +5878,18 @@
         "description": "Delete a single fact by index."
       },
       {
+        "path": "/api/knowledge/compile",
+        "method": "POST",
+        "handler": "api_knowledge_compile",
+        "description": "Compile session logs into candidate knowledge facts via LLM."
+      },
+      {
+        "path": "/api/knowledge/merge",
+        "method": "POST",
+        "handler": "api_knowledge_merge",
+        "description": "Preview or apply merge of compiled facts into existing knowledge."
+      },
+      {
         "path": "/api/logs/{desktop_id}/recent",
         "method": "GET",
         "handler": "api_logs_recent",
@@ -5557,6 +5912,12 @@
     },
     {
       "env_var": "SCREENBOX_DOCKER_NETWORK",
+      "default": "",
+      "description": "",
+      "source": "config.py"
+    },
+    {
+      "env_var": "SCREENBOX_DESKTOP_DNS",
       "default": "",
       "description": "",
       "source": "config.py"
@@ -5598,6 +5959,30 @@
       "source": "docker-compose.yml"
     },
     {
+      "env_var": "SCREENBOX_REQUIRE_AUTH",
+      "default": "${SCREENBOX_REQUIRE_AUTH:-true}",
+      "description": "",
+      "source": "docker-compose.yml"
+    },
+    {
+      "env_var": "SCREENBOX_LLM_ENDPOINT",
+      "default": "${SCREENBOX_LLM_ENDPOINT:-}",
+      "description": "",
+      "source": "docker-compose.yml"
+    },
+    {
+      "env_var": "SCREENBOX_LLM_MODEL",
+      "default": "${SCREENBOX_LLM_MODEL:-}",
+      "description": "",
+      "source": "docker-compose.yml"
+    },
+    {
+      "env_var": "SCREENBOX_LLM_KEY",
+      "default": "${SCREENBOX_LLM_KEY:-}",
+      "description": "",
+      "source": "docker-compose.yml"
+    },
+    {
       "env_var": "SCREENBOX_DASHBOARD_HOST",
       "default": "0.0.0.0",
       "description": "",
@@ -5628,7 +6013,102 @@
       "source": "docker-compose.yml"
     }
   ],
-  "profile_schema": {},
+  "profile_schema": {
+    "container": {
+      "timezone": {
+        "type": "str",
+        "example": "America/Los_Angeles"
+      },
+      "locale": {
+        "type": "str",
+        "example": "en_US.UTF-8"
+      },
+      "screen_width": {
+        "type": "int",
+        "example": 1920
+      },
+      "screen_height": {
+        "type": "int",
+        "example": 1080
+      },
+      "color_depth": {
+        "type": "int",
+        "example": 32
+      },
+      "hostname": {
+        "type": "str",
+        "example": "DESKTOP-KV7B3N1"
+      },
+      "cpus": {
+        "type": "int",
+        "example": 12
+      },
+      "memory": {
+        "type": "str",
+        "example": "16g"
+      },
+      "fonts": {
+        "type": "list",
+        "example": [
+          "fonts-liberation",
+          "fonts-noto-core"
+        ]
+      }
+    },
+    "browser": {
+      "user_agent": {
+        "type": "str",
+        "example": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36"
+      },
+      "languages": {
+        "type": "str",
+        "example": "en-US,en"
+      },
+      "pixel_ratio": {
+        "type": "float",
+        "example": 1.0
+      }
+    },
+    "profile_extension": {
+      "navigator.platform": {
+        "type": "str",
+        "example": "Win32"
+      },
+      "navigator.hardwareConcurrency": {
+        "type": "int",
+        "example": 12
+      },
+      "navigator.deviceMemory": {
+        "type": "int",
+        "example": 8
+      },
+      "navigator.languages": {
+        "type": "list",
+        "example": [
+          "en-US",
+          "en"
+        ]
+      },
+      "webgl.vendor": {
+        "type": "str",
+        "example": "Google Inc. (Intel)"
+      },
+      "webgl.renderer": {
+        "type": "str",
+        "example": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)"
+      },
+      "chrome.runtime": {
+        "type": "bool",
+        "example": true
+      }
+    },
+    "network": {
+      "proxy_type": {
+        "type": "str",
+        "example": "direct"
+      }
+    }
+  },
   "desktop_features": [
     {
       "step": 1,

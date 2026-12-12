@@ -77,19 +77,27 @@
         return;
       }
 
-      list.innerHTML = recs.map(r => {
+      // Built with textContent and listeners: file names come from a folder the desktop can
+      // write, and must never become HTML or script.
+      const el = (tag, cls, text) => {
+        const e = document.createElement(tag);
+        if (cls) e.className = cls;
+        if (text !== undefined) e.textContent = text;
+        return e;
+      };
+      list.replaceChildren(...recs.map(r => {
         const date = new Date(r.created * 1000);
         const dateStr = date.toLocaleString('en-GB', {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'});
         const size = r.size_mb < 0.1 ? '<0.1' : r.size_mb.toFixed(1);
-        return `
-          <div class="rec-item" onclick="SB.recordings.play('${r.file}')">
-            <span class="rec-item-icon">&#9654;</span>
-            <span class="rec-item-name">${r.file.replace('.mp4','')}</span>
-            <span class="rec-item-meta">${size} MB</span>
-            <span class="rec-item-date">${dateStr}</span>
-            <button class="rec-btn-small rec-btn-danger" onclick="event.stopPropagation(); SB.recordings.deleteRec('${r.file}')">del</button>
-          </div>`;
-      }).join('');
+        const item = el('div', 'rec-item');
+        item.addEventListener('click', () => SB.recordings.play(r.file));
+        item.append(el('span', 'rec-item-icon', '\u25B6'), el('span', 'rec-item-name', r.file.replace('.mp4', '')),
+                    el('span', 'rec-item-meta', `${size} MB`), el('span', 'rec-item-date', dateStr));
+        const del = el('button', 'rec-btn-small rec-btn-danger', 'del');
+        del.addEventListener('click', (ev) => { ev.stopPropagation(); SB.recordings.deleteRec(r.file); });
+        item.append(del);
+        return item;
+      }));
     } catch(e) {
       console.error('[recordings] refresh error:', e);
     }

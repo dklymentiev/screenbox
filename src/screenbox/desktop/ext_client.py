@@ -7,6 +7,36 @@ import os
 from typing import Optional
 
 
+class ExtensionError(RuntimeError):
+    """The extension answered with an error. A reply, not a transport failure: retrying the
+    same command gets the same answer, so callers must not retry it."""
+
+
+def modal_note(modal: dict) -> str:
+    """One line telling the agent a window is open over the page (Operator 3.3 W3)."""
+    label = str(modal.get("label") or "a dialog")[:80]
+    controls = [str(b)[:30] for b in (modal.get("controls") or [])][:8]
+    note = f'A window is open over the page: "{label}". Work inside it first'
+    return note + (f" (its controls: {', '.join(controls)})." if controls else ".")
+
+
+def merge_reply(resp: dict):
+    """The result of an Operator reply, with the page signals the reply carries next to it:
+    `dialogs` the extension answered (alert, confirm, prompt, leave-page) and `modal` when a
+    window is open over the page. Both used to be lost, so an agent never heard of them."""
+    result = resp.get("result", resp)
+    if not isinstance(result, dict):
+        return result
+    if resp.get("dialogs"):
+        result["dialogs"] = resp["dialogs"]
+    if resp.get("modal"):
+        result["modal"] = resp["modal"]
+        result["modalNote"] = modal_note(resp["modal"])
+    if resp.get("frozen"):
+        result["frozen"] = resp["frozen"]
+    return result
+
+
 class ExtensionClient:
     """WebSocket client to communicate with Chrome extension via ws-bridge.
 
@@ -14,11 +44,18 @@ class ExtensionClient:
     Sends commands and waits for responses.
     """
 
-    def __init__(self, port: int, host: str = "127.0.0.1"):
+    def __init__(self, port: int, host: str = "127.0.0.1", token: Optional[str] = None):
         self.host = host
         self.port = port
+        self.token = token
         self._sock = None
         self._msg_id = 0
+
+    def _path(self) -> str:
+        if not self.token:
+            return "/controller"
+        from urllib.parse import quote
+        return "/controller?token=" + quote(self.token, safe="")
 
     def _connect(self):
         """Connect to ws-bridge as controller."""
@@ -35,7 +72,7 @@ class ExtensionClient:
         # WebSocket handshake
         key = base64.b64encode(os.urandom(16)).decode()
         handshake = (
-            f"GET /controller HTTP/1.1\r\n"
+            f"GET {self._path()} HTTP/1.1\r\n"
             f"Host: {self.host}:{self.port}\r\n"
             f"Upgrade: websocket\r\n"
             f"Connection: Upgrade\r\n"
@@ -160,8 +197,12 @@ class ExtensionClient:
                 resp = json.loads(raw)
                 if resp.get("id") == self._msg_id:
                     if resp.get("type") == "error":
-                        raise RuntimeError(resp.get("error", "Extension error"))
-                    return resp.get("result", resp)
+                        err = str(resp.get("error", "Extension error"))
+                        # The bridge's own "not connected" is a transport state, worth a retry.
+                        if "Extension not connected" in err:
+                            raise RuntimeError(err)
+                        raise ExtensionError(err)
+                    return merge_reply(resp)
             except json.JSONDecodeError:
                 continue
 

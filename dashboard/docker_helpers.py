@@ -69,15 +69,3 @@ def _list_storage() -> dict:
             items.append({"id": name, "size_mb": round(mb, 1)})
     return {"items": items, "quota_mb": DISK_QUOTA_MB}
 
-
-def _delete_storage(desktop_id: str) -> dict:
-    """Delete persistent storage for a desktop."""
-    path = os.path.join(DESKTOPS_DIR, desktop_id)
-    if not os.path.isdir(path):
-        return {"error": f"No storage for '{desktop_id}'"}
-    try:
-        import shutil
-        shutil.rmtree(path)
-        return {"ok": True, "id": desktop_id}
-    except Exception as e:
-        return {"error": str(e)}

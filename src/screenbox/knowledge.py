@@ -230,13 +230,23 @@ class KnowledgeStore:
     def _base_for(self, desktop_id: str = None) -> Path:
         """Get base knowledge directory. Per-desktop or global."""
         if desktop_id:
+            if not re.match(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$", desktop_id):
+                raise ValueError(f"Invalid desktop_id {desktop_id!r}")
             d = self.knowledge_dir / "_desktops" / desktop_id
             d.mkdir(parents=True, exist_ok=True)
             return d
         return self.knowledge_dir
 
     def _path_for(self, slug: str, kind: str = "app", desktop_id: str = None) -> Path:
-        """Get file path for a knowledge entry."""
+        """Get file path for a knowledge entry.
+
+        slug and kind come from agents (desktop_merge_knowledge's target): a path there wrote
+        any *.json on the server, so both are checked here, where every path is built.
+        """
+        if not re.match(r"^[a-z0-9][a-z0-9-]{0,99}$", slug or ""):
+            raise ValueError(f"Invalid knowledge target {slug!r}: lowercase letters, digits and dashes")
+        if kind not in ("app", "os", "site", "flow"):
+            raise ValueError(f"Invalid knowledge kind {kind!r}")
         base = self._base_for(desktop_id)
         if kind == "flow":
             d = base / "_flows"

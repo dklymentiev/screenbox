@@ -259,6 +259,8 @@ def register(mcp):
         except Exception as e:
             return JSONResponse({"error": str(e)}, status_code=500)
 
+    from .manager import DestroyRefused
+
     @mcp.custom_route("/api/desktop/destroy", methods=["POST"])
     async def api_desktop_destroy(request: Request) -> Response:
         if not _check_auth(request):
@@ -271,6 +273,8 @@ def register(mcp):
             save = body.get("auto_snapshot", body.get("save_snapshot", True))
             manager.destroy(did, auto_snapshot=save)
             return JSONResponse({"ok": True, "desktop_id": did, "destroyed": True})
+        except DestroyRefused as e:
+            return JSONResponse({"error": str(e), "destroyed": False}, status_code=409)
         except Exception as e:
             return JSONResponse({"error": str(e)}, status_code=500)
 
@@ -450,9 +454,12 @@ def register(mcp):
                     net, ip = token.split("=", 1)
                     if ip:
                         pairs[net] = ip
-            # Prefer configured network
+            # Prefer the desktop's own network (0.17+), then the configured one
+            from .manager import desktop_network
+            ip = pairs.get(desktop_network(did))
             net = manager.config.docker_network
-            ip = pairs.get(net) if net else None
+            if not ip and net:
+                ip = pairs.get(net)
             if not ip:
                 ip = next(iter(pairs.values()), None)
             if ip:
@@ -460,6 +467,41 @@ def register(mcp):
             return JSONResponse({"error": "No IP found"}, status_code=404)
         except Exception as e:
             return JSONResponse({"error": str(e)}, status_code=500)
+
+    # -- Desktop networks (the dashboard refuses requests from these subnets) --
+
+    @mcp.custom_route("/api/desktop/networks", methods=["GET"])
+    async def api_desktop_networks(request: Request) -> Response:
+        if not _check_auth(request):
+            return _auth_error()
+        import subprocess as _sp
+
+        def _docker(args):
+            r = _sp.run(["docker"] + args, capture_output=True, text=True, timeout=10)
+            if r.returncode != 0:
+                # Never answer "no networks" on a failure: the dashboard would let desktops in.
+                raise RuntimeError(f"docker {args[0]} {args[1]} failed (rc={r.returncode})")
+            return r.stdout.split()
+
+        def _subnets():
+            ids = _docker(["network", "ls", "-q", "--filter", "label=screenbox.desktop-net"])
+            if not ids:
+                return [], []
+            out = _docker(["network", "inspect", "-f", "{{range .IPAM.Config}}{{.Subnet}}|{{.Gateway}} {{end}}"] + ids)
+            subnets, gateways = set(), set()
+            for pair in out:
+                net, _, gw = pair.partition("|")
+                subnets.add(net)
+                if not gw:  # Docker's default: the first address of the subnet
+                    import ipaddress
+                    gw = str(next(ipaddress.ip_network(net, strict=False).hosts()))
+                gateways.add(gw)
+            return sorted(subnets), sorted(gateways)
+        try:
+            subnets, gateways = await asyncio.to_thread(_subnets)
+            return JSONResponse({"subnets": subnets, "gateways": gateways})
+        except Exception as e:
+            return JSONResponse({"error": str(e)[:200]}, status_code=500)
 
     # -- Input (xdotool proxy) --
 
@@ -479,14 +521,27 @@ def register(mcp):
         import subprocess as _sp
         container = f"screenbox-{did}"
 
-        def _xdotool(args):
-            r = _sp.run(
-                ["docker", "exec", "-e", "DISPLAY=:99", container,
-                 "xdotool"] + args,
-                capture_output=True, text=True, timeout=5,
-            )
+        def _xdotool(args, text=None):
+            """Run xdotool in the desktop. Typed text goes in an environment variable, never in
+            the command line (visible to `ps`), and never comes back in an error message."""
+            if text is not None:
+                # "-e NAME" without a value: docker takes it from its own environment, so the text
+                # is in no command line at all (neither here nor in the desktop).
+                cmd = ["docker", "exec", "-e", "DISPLAY=:99", "-e", "SB_TYPE_TEXT", container,
+                       "sh", "-c", 'printf %s "$SB_TYPE_TEXT" | xdotool type --clearmodifiers --file -']
+                limit = 5 + len(text) * 0.03  # ~12 ms a character
+            else:
+                cmd = ["docker", "exec", "-e", "DISPLAY=:99", container, "xdotool"] + args
+                limit = 5
+            env = dict(os.environ, SB_TYPE_TEXT=text) if text is not None else None
+            try:
+                r = _sp.run(cmd, capture_output=True, text=True, timeout=limit, env=env)
+            except _sp.TimeoutExpired:
+                return {"error": f"{action} timed out"}
             if r.returncode != 0:
-                return {"error": r.stderr.strip() or f"xdotool failed (rc={r.returncode})"}
+                if text is not None:
+                    return {"error": f"typing failed (rc={r.returncode})"}
+                return {"error": r.stderr.strip()[:200] or f"xdotool failed (rc={r.returncode})"}
             return {"ok": True, "action": action}
 
         try:
@@ -509,7 +564,10 @@ def register(mcp):
                 text = body.get("text", "")
                 if not text:
                     return JSONResponse({"error": "Missing text"}, status_code=400)
-                return JSONResponse(_xdotool(["type", "--clearmodifiers", "--", text]))
+                if len(text) > 10000:
+                    return JSONResponse({"error": "Text too long (at most 10 000 characters)"}, status_code=400)
+                # Typing takes ~12 ms a character: off the event loop, so other agents keep going.
+                return JSONResponse(await asyncio.to_thread(_xdotool, [], text))
             elif action == "key":
                 combo = body.get("combo", "")
                 if not combo or not _re.match(r'^[a-zA-Z0-9+_\-]+$', combo):

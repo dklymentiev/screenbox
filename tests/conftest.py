@@ -1,18 +1,11 @@
 """Shared fixtures for Screenbox tests."""
 
-import json
+import base64
 import os
 import socket
 import struct
-import base64
-import tempfile
-import threading
-import time
-from pathlib import Path
-from unittest.mock import MagicMock, patch
 
 import pytest
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -118,3 +111,35 @@ def tmp_config_dir(tmp_path):
 def ws_bridge_port():
     """Free port for WS bridge tests."""
     return free_port()
+
+
+# Tests that create and destroy real containers. Opt-in: `pytest --integration`, or
+# SCREENBOX_INTEGRATION=1. Never on a host that runs real desktops.
+INTEGRATION_FILES = {"test_filesystem_api.py", "test_desktop_smoke.py", "test_integration.py"}
+
+
+def pytest_addoption(parser):
+    parser.addoption("--integration", action="store_true", default=False,
+                     help="also run the tests that need Docker (they create and destroy containers)")
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "integration: needs Docker; creates and destroys containers")
+
+
+def pytest_ignore_collect(collection_path, config):
+    # Not imported at all unless asked: some of these call docker at import time.
+    if collection_path.name in INTEGRATION_FILES:
+        run = config.getoption("--integration") or os.environ.get("SCREENBOX_INTEGRATION") == "1"
+        return None if run else True
+    return None
+
+
+def pytest_collection_modifyitems(config, items):
+    run = config.getoption("--integration") or os.environ.get("SCREENBOX_INTEGRATION") == "1"
+    skip = pytest.mark.skip(reason="needs Docker: run with --integration (never on a host with real desktops)")
+    for item in items:
+        if item.path.name in INTEGRATION_FILES:
+            item.add_marker(pytest.mark.integration)
+            if not run:
+                item.add_marker(skip)

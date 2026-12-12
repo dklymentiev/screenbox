@@ -84,6 +84,14 @@
         <button class="ctrl-btn ctrl-rec" id="ctrl-rec" onclick="previewRecord()" title="Record" style="display:none">
           <span class="rec-dot" id="ctrl-rec-dot"></span><span class="rec-stop">&#9632;</span>
         </button>
+        <span class="ctrl-sep"></span>
+        <button class="ctrl-btn" id="ctrl-paste" onclick="if (selectedId) pasteToDesktop(selectedId)"
+                title="Paste: type your clipboard into this desktop, where its cursor is (passwords too)">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px">
+            <rect x="8" y="2" width="8" height="4" rx="1"/>
+            <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
+        </button>
       </div>
       <div class="actions">
         <button class="btn-close" id="preview-close">&times;</button>

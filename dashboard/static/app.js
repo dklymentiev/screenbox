@@ -23,7 +23,8 @@ let pendingDesktops = [];
 // Track desktops in transition: {id: {target: 'stopped', from: 'running'}}
 let transitions = {};
 
-function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+// Also quotes: the result is used inside attribute values, onclick='...' included.
+function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
 
 let _showSaved = localStorage.getItem('sb_showSaved') === '1';
 function toggleSaved() {
@@ -67,9 +68,10 @@ function fmtFooter(r, d) {
   // Row 2: agent | image | resolution
   let parts2 = [];
   if (d) {
-    if (d.assigned_name || d.acquired_by) parts2.push(d.assigned_name || d.acquired_by);
-    if (d.image) parts2.push(d.image.replace('screenbox:', ''));
-    if (d.resolution) parts2.push(d.resolution);
+    // Agents choose these values: escaped, they go into innerHTML.
+    if (d.assigned_name || d.acquired_by) parts2.push(esc(d.assigned_name || d.acquired_by));
+    if (d.image) parts2.push(esc(d.image.replace('screenbox:', '')));
+    if (d.resolution) parts2.push(esc(d.resolution));
   }
   let row2 = parts2.length ? parts2.join(' | ') : '';
   return '<div class="footer-row">' + row1 + '</div>'
@@ -208,6 +210,12 @@ function renderGrid(desktops) {
   }).join('');
 
   grid.innerHTML = html;
+  // Live thumbnails: the old canvases went away with the old tiles, so connect the new tiles
+  // now instead of at the next 10 s check (that left tiles spinning after every page load).
+  for (const [id, entry] of _thumbConnections) {
+    if (!document.body.contains(entry.el)) _disconnectThumb(id);
+  }
+  setTimeout(refreshScreenshots, 50);
 }
 
 // Modal dialog
@@ -311,6 +319,32 @@ async function submitCreate(e) {
     renderGrid(currentDesktops);
   }
   _creating = false;
+}
+
+// Paste: the local clipboard is typed into the desktop, into the field that has the focus there.
+// Passwords go in this way without touching the desktop's clipboard; the server logs no text.
+async function pasteToDesktop(id) {
+  let text = null;
+  try { text = await navigator.clipboard.readText(); } catch (e) { text = null; }
+  if (text === null) {
+    // No clipboard permission: paste it here by hand instead.
+    text = window.prompt('Paste (Ctrl+V) the text to type into ' + id + ':', '');
+  }
+  if (!text) { _toast('Clipboard is empty'); return; }
+  const lines = text.split(/\r?\n/).length;
+  if (lines > 1) {
+    const ok = await showModal('Type ' + lines + ' lines (' + text.length + ' characters) into <span class="modal-id">'
+      + id + '</span>? Each line ends with Enter.', false);
+    if (!ok) return;
+  }
+  try {
+    const res = await _apiFetch('/api/input', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({id: id, action: 'type', text: text})});
+    const r = await res.json().catch(() => ({}));
+    _toast(r.ok ? 'Typed ' + text.length + ' characters into ' + id : 'Paste failed: ' + (r.error || res.status));
+  } catch (e) {
+    _toast('Paste failed: ' + e);
+  }
 }
 
 async function controlDesktop(id, action) {
@@ -657,8 +691,8 @@ function updatePreviewStats(d) {
   // Row 1: cpu | mem | disk
   let row1 = 'cpu ' + cpuDisplay + ' | mem ' + memUsed + '/' + memLimit + ' | disk ' + (r.disk_total_mb || 0) + '/' + (r.disk_quota_mb || 0) + 'M';
   // Append image + resolution to row 1
-  if (d.image) row1 += ' | ' + d.image.replace('screenbox:', '');
-  if (d.resolution) row1 += ' | ' + d.resolution;
+  if (d.image) row1 += ' | ' + esc(d.image.replace('screenbox:', ''));
+  if (d.resolution) row1 += ' | ' + esc(d.resolution);
 
   el.innerHTML = '<div class="preview-stat-row">' + row1 + '</div>';
 }
@@ -749,8 +783,10 @@ async function _connectThumb(desktopId, containerEl) {
       if (conn) conn.style.display = '';
       // Auto-reconnect after 3s if tile still exists and tab visible
       setTimeout(() => {
-        if (!document.hidden && document.querySelector('[data-thumb-desktop="' + desktopId + '"]')) {
-          _connectThumb(desktopId, containerEl);
+        // The tile may have been re-rendered meanwhile: connect the one on the page now.
+        const current = document.querySelector('.tile-preview-screen[data-thumb-desktop="' + desktopId + '"]');
+        if (!document.hidden && current) {
+          _connectThumb(desktopId, current);
         }
       }, 3000);
     });

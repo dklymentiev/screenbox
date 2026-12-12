@@ -553,6 +553,19 @@ def main():
     signal.signal(signal.SIGTERM, on_signal)
     signal.signal(signal.SIGINT, on_signal)
 
+    # Workaround for slow RSS growth on long-running deployments (observed ~1 GB
+    # after 26 days). glibc malloc retains freed chunks; periodic malloc_trim(0)
+    # returns top-of-heap arenas to the OS. Root cause not yet profiled --
+    # proper fix is jemalloc or memray-driven leak hunt. Silent no-op elsewhere.
+    try:
+        _libc = ctypes.CDLL(ctypes.util.find_library('c') or 'libc.so.6')
+        def _malloc_trim():
+            _libc.malloc_trim(0)
+            return True
+        GLib.timeout_add_seconds(300, _malloc_trim)
+    except Exception as e:
+        print(f"[click-indicator] malloc_trim setup failed: {e}", flush=True)
+
     win = ClickOverlay()
     # Start hidden -- show only when there are visuals to draw.
     # Without compositor, a fullscreen "transparent" window renders as opaque black.

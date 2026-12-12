@@ -28,7 +28,7 @@ screenbox/
     desktop/               # Desktop interaction (input, OCR, grid, a11y)
     tools/                 # MCP tool handlers (one file per tool)
     manager.py             # Desktop lifecycle (create, destroy, snapshot)
-    browser.py             # Chrome DevTools Protocol client
+    browser.py             # browser reads (extension) and real input (xdotool)
     globals.py             # MCP server instance and shared state
     config.py              # Configuration loading
     knowledge.py           # App knowledge base
@@ -41,14 +41,12 @@ screenbox/
 ## Running Tests
 
 ```bash
-# Unit tests only (fast, no Docker needed)
-PYTHONPATH=src python3 -m pytest tests/ -q \
-  --ignore=tests/test_filesystem_api.py \
-  --ignore=tests/test_desktop_smoke.py \
-  --ignore=tests/test_integration.py
-
-# Full suite including integration tests (requires Docker)
+# Unit tests (fast, no Docker needed; the Docker tests are skipped)
 PYTHONPATH=src python3 -m pytest tests/ -q
+
+# Also the integration tests. They need Docker and CREATE AND DESTROY CONTAINERS:
+# run them only on a machine with no real desktops.
+PYTHONPATH=src python3 -m pytest tests/ -q --integration
 
 # Single test file
 PYTHONPATH=src python3 -m pytest tests/test_mcp_tools.py -v

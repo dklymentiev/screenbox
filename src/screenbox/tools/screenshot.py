@@ -13,6 +13,32 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_CELLS = 60
 
+# (agent, desktop) -> what that agent was last shown: when, the parameters, a fingerprint, and
+# whether the last answer was already "unchanged".
+_SEEN: dict = {}
+UNCHANGED_WINDOW_S = 600
+RECENT_AGAIN_S = 1800
+
+
+def _recent_actions(desktop_id: str) -> str:
+    from ..globals import format_recent_actions
+    return format_recent_actions(desktop_id, limit=8)
+
+
+def _fingerprint(img_bytes: bytes) -> bytes:
+    """64x36 greyscale thumbnail: enough to tell a changed screen, blind to a blinking caret."""
+    try:
+        im = PILImage.open(_io.BytesIO(img_bytes)).convert("L").resize((64, 36))
+        return im.tobytes()
+    except Exception:
+        return b""
+
+
+def _same_screen(a: bytes, b: bytes) -> bool:
+    if not a or not b or len(a) != len(b):
+        return False
+    return sum(abs(x - y) for x, y in zip(a, b)) / len(a) < 1.0
+
 
 def _calc_grid(width: int, height: int, target_cells: int = DEFAULT_CELLS) -> tuple[int, int]:
     """Calculate grid cols x rows for a target number of cells, preserving aspect ratio."""
@@ -204,39 +230,49 @@ def register(mcp, get_desktop, get_manager, log_action, app_catalog):
             grid=grid or None,
             enhance=enhance or None,
         )
+        d = get_desktop(desktop_id)
+        try:
+            from ..request_context import get_current_agent
+            agent = get_current_agent() or ""
+        except Exception:
+            agent = ""
+        key = (agent, desktop_id)
+        params = (region, cell, grid, bool(enhance), normalize_width)
+        prev = _SEEN.get(key)
+        now = time.time()
+        fp = _fingerprint(getattr(rv, "data", b"") or b"")
+        if (prev and prev["params"] == params and not prev["unchanged_sent"]
+                and now - prev["t"] < UNCHANGED_WINDOW_S and _same_screen(fp, prev["fp"])):
+            prev["unchanged_sent"] = True
+            log_action(desktop_id, "desktop_screenshot",
+                       {"region": region, "cell": cell, "grid": grid, "enhance": enhance},
+                       "[unchanged]", t0, intent=intent, step=step)
+            return (f"Screen unchanged since your screenshot at {time.strftime('%H:%M:%S', time.localtime(prev['t']))} "
+                    "(same view). Act, or wait for something to change; ask again for the image itself.")
+        _SEEN[key] = {"t": now, "params": params, "fp": fp, "unchanged_sent": False}
+        first_look = not prev or now - prev["t"] > RECENT_AGAIN_S
         log_action(desktop_id, "desktop_screenshot",
                    {"region": region, "cell": cell, "grid": grid, "enhance": enhance},
                    "[image]", t0, intent=intent, step=step)
 
-        # Workflow hint: tell the agent what to do next
-        d = get_desktop(desktop_id)
         hints_parts = []
-
-        # Grid workflow hint
         if grid and not cell:
             g = grid if grid != "auto" else (f"{d._grid_cols}x{d._grid_rows}" if d._grid_cols else "auto")
-            hints_parts.append(
-                f"Grid: {g}. Cells are numbered on the image.\n"
-                "NEXT STEP: Pick a cell number and call desktop_look(cell=N) to read text and get click coordinates.\n"
-                "DO NOT guess coordinates from this image. The image is normalized -- coordinates will be wrong.\n"
-                "ONLY use coordinates returned by desktop_look or desktop_click."
-            )
+            hints_parts.append(f"Grid {g}. This image is scaled: get click points with desktop_look(cell=N).")
         elif cell:
-            hints_parts.append(
-                "Cell zoom active. To click an element, call desktop_look(cell=N) first to get exact coordinates,\n"
-                "then desktop_click(x, y) with coordinates from the look response."
-            )
+            hints_parts.append("Zoomed cell. Get click points with desktop_look(cell=N).")
 
         # Auto-inject knowledge hints for active app
         knowledge = _inject_knowledge(desktop_id, d)
         if knowledge:
             hints_parts.append(knowledge)
 
-        # Auto-inject recent actions context
-        from ..globals import format_recent_actions
-        recent = format_recent_actions(desktop_id, limit=8)
-        if recent:
-            hints_parts.append(recent)
+        # What happened on this desktop before, for an agent arriving fresh (another agent may
+        # have worked here). Not repeated on every screenshot of the same session.
+        if first_look:
+            recent = _recent_actions(desktop_id)
+            if recent:
+                hints_parts.append(recent)
 
         if hints_parts:
             return [rv, "\n\n".join(hints_parts)]

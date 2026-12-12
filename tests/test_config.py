@@ -90,3 +90,15 @@ class TestConfig:
         assert config["image"] == config.image
         with pytest.raises(KeyError):
             _ = config["nonexistent_key"]
+
+
+def test_desktop_dns_defaults_to_public_resolvers(monkeypatch, tmp_path):
+    monkeypatch.delenv("SCREENBOX_DESKTOP_DNS", raising=False)
+    from screenbox.config import Config
+    assert Config(base_dir=tmp_path).desktop_dns == ["8.8.8.8", "1.1.1.1"]
+
+
+def test_desktop_dns_from_env_keeps_order(monkeypatch, tmp_path):
+    monkeypatch.setenv("SCREENBOX_DESKTOP_DNS", "192.168.1.1, 8.8.8.8")
+    from screenbox.config import Config
+    assert Config(base_dir=tmp_path).desktop_dns == ["192.168.1.1", "8.8.8.8"]

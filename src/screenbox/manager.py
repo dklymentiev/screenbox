@@ -23,6 +23,10 @@ from .logger import log_lifecycle
 log = logging.getLogger("screenbox.manager")
 
 CONTAINER_PREFIX = "screenbox-"
+
+
+class DestroyRefused(RuntimeError):
+    """A destroy or delete_data call was refused by a safety guard."""
 _DESKTOP_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$")
 
 
@@ -34,6 +38,51 @@ def _validate_desktop_id(desktop_id: str) -> str:
             "Must be 1-63 chars, alphanumeric/dash/underscore, start with alphanumeric."
         )
     return desktop_id
+
+
+# Raw bytes per exec: 48 KiB is 64 KiB of base64, well under Linux's 128 KiB limit on one argument.
+EXEC_CHUNK = 48 * 1024
+
+
+def upload_by_exec(container_name: str, container_path: str, data: bytes, run=subprocess.run) -> bool:
+    """Write a file into a container with plain `docker exec` and arguments only.
+
+    The docker socket proxy refuses `docker cp -` (archive upload) and exec with stdin, and
+    that made most desktop_file uploads fail. The data goes as base64 chunks in arguments to a
+    temporary file next to the target, which is then moved into place, so a half-sent file is
+    never left under the real name. The path is passed as an argument, never into the script.
+    """
+    import base64
+    tmp = container_path + ".sbupload"
+    steps = [["sh", "-c", 'mkdir -p "$(dirname "$1")" && : > "$1"', "_", tmp]]
+    for i in range(0, len(data), EXEC_CHUNK):
+        chunk = base64.b64encode(data[i:i + EXEC_CHUNK]).decode("ascii")
+        steps.append(["sh", "-c", 'printf %s "$1" | base64 -d >> "$2"', "_", chunk, tmp])
+    steps.append(["sh", "-c", 'mv -f "$1" "$2"', "_", tmp, container_path])
+    # As the desktop user, like shell commands: as root, a symlink planted at the predictable
+    # temporary name made root write into any file of the container.
+    for cmd in steps:
+        r = run(["docker", "exec", "-u", "screenbox", container_name] + cmd, capture_output=True, timeout=30)
+        if r.returncode != 0:
+            log.error("Upload by exec failed: %s", (r.stderr or b"")[:200])
+            run(["docker", "exec", "-u", "screenbox", container_name, "rm", "-f", tmp], capture_output=True, timeout=5)
+            return False
+    return True
+
+
+_SNAPSHOT_NAME = re.compile(r"^snapshot-[A-Za-z0-9_.-]{1,200}$")
+
+
+def _snapshot_file(snap_dir, snapshot_name: str):
+    """The snapshot file in snap_dir, or ValueError: a name is never a path."""
+    if not _SNAPSHOT_NAME.match(snapshot_name or "") or ".." in snapshot_name:
+        raise ValueError(f"Invalid snapshot name {snapshot_name!r}")
+    return snap_dir / snapshot_name
+
+
+def desktop_network(desktop_id: str) -> str:
+    """The Docker network that holds one desktop, the MCP server and the dashboard."""
+    return f"{CONTAINER_PREFIX}net-{desktop_id}"
 
 
 def _validate_container_path(path: str) -> str:
@@ -79,6 +128,9 @@ class DesktopInfo:
     acquired_by: Optional[str] = None
     acquired_at: Optional[float] = None
     session_token: Optional[str] = None
+    # ws-bridge token the server gave this desktop; None for desktops that made their own
+    # (before 0.17), whose bridge does not ask controllers for it.
+    ws_token: Optional[str] = None
     screen_width: int = 1280
     screen_height: int = 720
     image: Optional[str] = None
@@ -94,8 +146,14 @@ class DesktopManager:
         self._grid_state: dict[str, tuple[int, int]] = {}  # desktop_id -> (cols, rows)
         self._port_lock = threading.Lock()
         self._on_state_change = on_state_change
+        # Destroy safety (a test teardown once destroyed every live desktop).
+        # protection_check(desktop_id) -> True means locked; wired to the registry locks.
+        self.protection_check = None
+        self._destroy_times: list[float] = []
+        self._destroy_lock = threading.Lock()
         self._check_docker()
-        self._recover_existing()
+        if self.config.get("adopt_existing", True):
+            self._recover_existing()
         self._start_sync_loop()
 
     def _start_sync_loop(self):
@@ -152,6 +210,12 @@ class DesktopManager:
                 del self._desktops[did]
                 self._emit("destroyed", did)
 
+            # A restarted dashboard or server drops off the desktop networks: rejoin them.
+            if self._isolated():
+                for did, status in existing.items():
+                    if "Up" in status and self._has_desktop_network(did):
+                        self._ensure_desktop_network(did)
+
             # Update states for existing
             for did, status in existing.items():
                 if did not in self._desktops:
@@ -168,6 +232,76 @@ class DesktopManager:
                         info.state = DesktopState.STOPPED
         except Exception as e:
             log.debug("Docker sync failed: %s", e)
+
+    # -- Desktop isolation ------------------------------------------------------------------
+    #
+    # With a managed network configured (the compose deployment), every desktop gets its own
+    # network. Its only other members are this server and the dashboard, which need to reach the
+    # desktop (ws-bridge, VNC). Desktops cannot reach each other or the Docker socket proxy.
+
+    def _isolated(self) -> bool:
+        return bool(self.config.docker_network) and bool(self.config.get("desktop_isolation", True))
+
+    def _net_members(self) -> list:
+        """Containers that must sit on every desktop network: this server and the dashboard."""
+        members = []
+        own = os.environ.get("HOSTNAME", "")
+        if own and os.path.exists("/.dockerenv"):
+            members.append(own)
+        dash = os.environ.get("SCREENBOX_DASHBOARD_CONTAINER", "screenbox-dashboard")
+        if dash:
+            members.append(dash)
+        return members
+
+    def _ensure_desktop_network(self, desktop_id: str) -> str:
+        """Create the desktop's network if needed and connect this server and the dashboard."""
+        net = desktop_network(desktop_id)
+        subprocess.run(["docker", "network", "create", "--label", f"screenbox.desktop-net={desktop_id}", net],
+                       capture_output=True, text=True, timeout=15)
+        joined = subprocess.run(["docker", "network", "inspect", "-f",
+                                 "{{range .Containers}}{{.Name}} {{end}}", net],
+                                capture_output=True, text=True, timeout=10).stdout.split()
+        for member in self._net_members():
+            if member in joined:
+                continue
+            # Never the member's default gateway: with equal priority Docker picks the network
+            # whose name sorts first (this one), and moves the default route and the published
+            # ports to it, which cut the server's clients on every desktop create.
+            r = subprocess.run(["docker", "network", "connect", "--gw-priority", "-1", net, member],
+                               capture_output=True, text=True, timeout=15)
+            if r.returncode != 0 and "gw-priority" in (r.stderr or ""):  # Docker before 28
+                r = subprocess.run(["docker", "network", "connect", net, member],
+                                   capture_output=True, text=True, timeout=15)
+            if r.returncode != 0 and "already exists" not in (r.stderr or ""):
+                log.warning("Could not connect %s to %s: %s", member, net, (r.stderr or "").strip()[:200])
+        return net
+
+    def _remove_desktop_network(self, desktop_id: str):
+        net = desktop_network(desktop_id)
+        for member in self._net_members():
+            subprocess.run(["docker", "network", "disconnect", "-f", net, member],
+                           capture_output=True, text=True, timeout=15)
+        subprocess.run(["docker", "network", "rm", net], capture_output=True, text=True, timeout=15)
+
+    def _has_desktop_network(self, desktop_id: str) -> bool:
+        return subprocess.run(["docker", "network", "inspect", desktop_network(desktop_id)],
+                              capture_output=True, text=True, timeout=10).returncode == 0
+
+    _subpath_ok = None
+
+    def _volume_subpath_supported(self) -> bool:
+        """Docker API 1.45+ can mount a volume's sub-directory."""
+        if DesktopManager._subpath_ok is None:
+            try:
+                v = subprocess.run(["docker", "version", "--format", "{{.Server.APIVersion}}"],
+                                   capture_output=True, text=True, timeout=10).stdout.strip()
+                major, minor = (int(x) for x in v.split(".")[:2])
+                DesktopManager._subpath_ok = (major, minor) >= (1, 45)
+            except Exception:
+                DesktopManager._subpath_ok = False
+            if not DesktopManager._subpath_ok:
+                log.warning("Docker API older than 1.45: desktops cannot get their own data folder")
+        return DesktopManager._subpath_ok
 
     def _emit(self, event: str, desktop_id: str, **data):
         """Notify state change callback if registered."""
@@ -274,6 +408,7 @@ class DesktopManager:
                         state = DesktopState.PAUSED
 
                 ports = self._get_container_ports(container_id)
+                ws_token = self._container_ws_token(container_id)
                 # Get image name
                 try:
                     img_result = subprocess.run(
@@ -292,16 +427,21 @@ class DesktopManager:
                     vnc_port=ports.get("vnc"),
                     ws_port=ports.get("ws"),
                     image=container_image,
+                    ws_token=ws_token,
                 )
                 self._desktops[desktop_id] = info
 
-                # Ensure desktop is on the managed network (needed for VNC proxy)
+                # Reach the desktop: its own network when it has one (0.17+), else the managed
+                # network as before (desktops created by older versions, until recreated).
                 if self.config.docker_network and state == DesktopState.RUNNING:
-                    subprocess.run(
-                        ["docker", "network", "connect",
-                         self.config.docker_network, name],
-                        capture_output=True, text=True, timeout=10,
-                    )
+                    if self._isolated() and self._has_desktop_network(desktop_id):
+                        self._ensure_desktop_network(desktop_id)
+                    else:
+                        subprocess.run(
+                            ["docker", "network", "connect",
+                             self.config.docker_network, name],
+                            capture_output=True, text=True, timeout=10,
+                        )
 
                 log.info("Recovered desktop %s (state=%s)", desktop_id, state.value)
 
@@ -332,6 +472,20 @@ class DesktopManager:
                     log.info("Found saved desktop: %s", name)
         except Exception as e:
             log.warning("Failed to recover existing containers: %s", e)
+
+    def _container_ws_token(self, container_id: str) -> Optional[str]:
+        """The ws-bridge token this server gave the container, or None (an older desktop made
+        its own, and its bridge does not ask controllers for one)."""
+        try:
+            out = subprocess.run(
+                ["docker", "inspect", "--format", "{{range .Config.Env}}{{println .}}{{end}}", container_id],
+                capture_output=True, text=True, timeout=5).stdout
+        except Exception:
+            return None
+        env = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+        if env.get("SCREENBOX_CONTROLLER_AUTH") == "1":
+            return env.get("SCREENBOX_WS_TOKEN") or None
+        return None
 
     def _get_container_ports(self, container_id: str) -> dict:
         """Get mapped ports from a container."""
@@ -430,6 +584,8 @@ class DesktopManager:
 
         ports = self._next_ports()
         container_name = f"{CONTAINER_PREFIX}{desktop_id}"
+        import secrets
+        ws_token = secrets.token_urlsafe(24)
         desktop_dir = self.config.desktop_dir(desktop_id)
 
         info = DesktopInfo(
@@ -444,6 +600,7 @@ class DesktopManager:
             screen_width=w,
             screen_height=h,
             image=image,
+            ws_token=ws_token,
         )
         self._desktops[desktop_id] = info
         self._emit("starting", desktop_id, label=label)
@@ -492,11 +649,32 @@ class DesktopManager:
         profile_container_path = f"/data/screenbox/desktops/{desktop_id}/profile.json"
         recordings_container_path = f"/data/screenbox/desktops/{desktop_id}/recordings"
 
+        isolated = self._isolated()
+        net_args = []
+        if isolated:
+            net_args = ["--network", self._ensure_desktop_network(desktop_id)]
+        # Only this desktop's own folder of the data volume (profile, recordings, knowledge):
+        # the whole volume holds the registry and every other desktop's files.
+        if self._volume_subpath_supported():
+            data_mount = ["--mount", f"type=volume,src={data_volume},dst=/data/screenbox/desktops/{desktop_id},"
+                                     f"volume-subpath=desktops/{desktop_id}"]
+        elif self.config.get("unsafe_full_data_mount", False):
+            log.warning("unsafe_full_data_mount: desktop %s gets the whole data volume", desktop_id)
+            data_mount = ["-v", f"{data_volume}:/data/screenbox"]
+        else:
+            del self._desktops[desktop_id]
+            raise RuntimeError(
+                "This Docker Engine cannot mount one folder of a volume (needs API 1.45, Engine 25+). "
+                "Without it a desktop would get the whole data volume: the registry and every other "
+                "desktop's files. Upgrade Docker, or set unsafe_full_data_mount: true in the config "
+                "if every desktop is trusted.")
+
         create_cmd = [
             "docker", "create",
             "--name", container_name,
+            *net_args,
             "-v", f"{volume_name}:/home/screenbox",
-            "-v", f"{data_volume}:/data/screenbox",
+            *data_mount,
             "-p", f"{self.config.port_bind_address}:{ports['rdp']}:3389",
             "-p", f"{self.config.port_bind_address}:{ports['vnc']}:5900",
             "-p", f"{self.config.port_bind_address}:{ports['ws']}:8765",
@@ -508,10 +686,13 @@ class DesktopManager:
             "-e", f"SCREEN_HEIGHT={h}",
             "-e", f"CHROME_URL={url}",
             "-e", f"DESKTOP_ID={desktop_id}",
+            # The ws-bridge token: the extension and the server (as controller) both need it.
+            "-e", f"SCREENBOX_WS_TOKEN={ws_token}",
+            "-e", "SCREENBOX_CONTROLLER_AUTH=1",
             "-e", f"SCREENBOX_PROFILE={profile_container_path}",
             "-e", f"SCREENBOX_RECORDINGS={recordings_container_path}",
             "--shm-size=256m",
-            "--dns", "8.8.8.8", "--dns", "1.1.1.1",
+            *[arg for ip in self.config.desktop_dns for arg in ("--dns", ip)],
             "--label", "screenbox.desktop=true",
             image or self.config.image,
         ]
@@ -530,9 +711,8 @@ class DesktopManager:
 
             info.container_id = result.stdout.strip()[:12]
 
-            # Connect to managed network (needed for VNC/RDP proxy from dashboard).
-            # Desktop also stays on bridge for reliable DNS (dual-network).
-            if self.config.docker_network:
+            # Without isolation: connect to the managed network (VNC/RDP proxy from the dashboard).
+            if self.config.docker_network and not isolated:
                 subprocess.run(
                     ["docker", "network", "connect",
                      self.config.docker_network, container_name],
@@ -593,6 +773,7 @@ class DesktopManager:
         """
         if desktop_id not in self._desktops:
             return False
+        self._guard_destroy(desktop_id, "destroy")
         self._remove_container(desktop_id)
         info = self._desktops[desktop_id]
         info.state = DesktopState.SAVED
@@ -609,6 +790,8 @@ class DesktopManager:
         to clean up orphaned saved data.
         """
         import shutil
+        _validate_desktop_id(desktop_id)  # an id like "../.." reached outside desktops/
+        self._guard_destroy(desktop_id, "delete_data")
         deleted = False
         # Remove dossier (recordings, knowledge, profile)
         dossier = os.path.join(self.config.base_dir, "desktops", desktop_id)
@@ -631,13 +814,51 @@ class DesktopManager:
             self._emit("destroyed", desktop_id)
         return deleted
 
+    def _guard_destroy(self, desktop_id: str, op: str):
+        """Refuse a destroy of a locked desktop, and more than N destroys a minute.
+
+        Runs before anything is removed. A failing lock lookup refuses (fails closed).
+        """
+        check = self.protection_check
+        if check is not None:
+            try:
+                locked = bool(check(desktop_id))
+            except Exception as e:
+                raise DestroyRefused(
+                    f"{op} refused for '{desktop_id}': lock state unknown ({e})") from e
+            if locked:
+                raise DestroyRefused(
+                    f"{op} refused: desktop '{desktop_id}' is locked. "
+                    "An admin must unlock it first: desktop_manage(action='unlock').")
+        limit = int(self.config.get("destroy_max_per_minute", 2))
+        with self._destroy_lock:
+            now = time.monotonic()
+            self._destroy_times = [t for t in self._destroy_times if now - t < 60]
+            if len(self._destroy_times) >= limit:
+                log.warning("%s of %s refused: %d destroys in the last minute",
+                            op, desktop_id, len(self._destroy_times))
+                raise DestroyRefused(
+                    f"{op} refused for '{desktop_id}': at most {limit} destroys per minute. "
+                    "Bulk removal is blocked on purpose; wait a minute and destroy one "
+                    "desktop at a time.")
+            self._destroy_times.append(now)
+
     def _remove_container(self, desktop_id: str):
-        """Force remove the container."""
+        """Stop the container gracefully, remove it, and drop its network.
+
+        A plain `docker rm -f` killed the desktop at once: the browser lost cookies it had not
+        written yet and the shutdown backup never ran. `docker stop -t 30` lets the entrypoint
+        close the browser and back up its profile first.
+        """
         container_name = f"{CONTAINER_PREFIX}{desktop_id}"
+        subprocess.run(["docker", "stop", "-t", "30", container_name],
+                       capture_output=True, text=True, timeout=45)
         subprocess.run(
             ["docker", "rm", "-f", container_name],
             capture_output=True, text=True, timeout=15,
         )
+        if self._isolated():
+            self._remove_desktop_network(desktop_id)
 
     def pause(self, desktop_id: str) -> bool:
         """Pause (freeze) a running desktop. Auto-saves snapshot first."""
@@ -692,8 +913,8 @@ class DesktopManager:
         if not info or info.state not in (DesktopState.RUNNING, DesktopState.PAUSED):
             return False
         result = subprocess.run(
-            ["docker", "stop", f"{CONTAINER_PREFIX}{desktop_id}"],
-            capture_output=True, text=True, timeout=30,
+            ["docker", "stop", "-t", "30", f"{CONTAINER_PREFIX}{desktop_id}"],
+            capture_output=True, text=True, timeout=45,
         )
         if result.returncode == 0:
             info.state = DesktopState.STOPPED
@@ -780,8 +1001,10 @@ class DesktopManager:
             if self.config.encrypt_snapshots:
                 encrypted = self._age_encrypt(snapshot_data)
                 if encrypted is None:
-                    log.warning("Encryption failed for %s, saving unencrypted", desktop_id)
-                    snap_path.write_bytes(snapshot_data)
+                    # Never fall back to plaintext: a snapshot holds the browser's cookies.
+                    log.error("Encryption failed for %s: snapshot not saved "
+                              "(install `age`, or set encrypt_snapshots: false)", desktop_id)
+                    return None
                 else:
                     filename = filename.replace(".tar.gz", ".tar.gz.age")
                     snap_path = snap_dir / filename
@@ -826,7 +1049,7 @@ class DesktopManager:
             return False
 
         if snapshot_name:
-            snap_path = snap_dir / snapshot_name
+            snap_path = _snapshot_file(snap_dir, snapshot_name)
         else:
             # Find latest snapshot (encrypted or plain)
             snaps = sorted(snap_dir.glob("snapshot-*.tar.gz*"))
@@ -853,22 +1076,23 @@ class DesktopManager:
             else:
                 tar_data = snap_path.read_bytes()
 
+            # As the desktop user, into its home (entries are home/screenbox/...): as root into /,
+            # the user could swap a directory for a link mid-extraction and redirect the writes.
+            # Uploaded as a file first: the socket proxy refuses exec with stdin.
+            import secrets
+            archive = f"/tmp/.sbrestore-{secrets.token_hex(8)}.tar.gz"
+            if not upload_by_exec(container_name, archive, tar_data):
+                log.error("Restore failed for %s: could not upload the snapshot", desktop_id)
+                return False
             result = subprocess.run(
-                ["docker", "exec", "-i", "-u", "root", container_name,
-                 "tar", "xzf", "-", "-C", "/",
-                 "--no-same-owner", "--no-same-permissions"],
-                input=tar_data,
+                ["docker", "exec", "-u", "screenbox", container_name, "sh", "-c",
+                 'tar xzf "$1" -C /home/screenbox --strip-components=2 --no-same-owner '
+                 '--no-same-permissions; rc=$?; rm -f "$1"; exit $rc', "_", archive],
                 capture_output=True, timeout=120,
             )
             if result.returncode != 0:
                 log.error("Restore failed for %s: %s", desktop_id, result.stderr[:200])
                 return False
-            # Fix ownership
-            subprocess.run(
-                ["docker", "exec", "-u", "root", container_name,
-                 "chown", "-R", "screenbox:screenbox", "/home/screenbox"],
-                capture_output=True, timeout=30,
-            )
         except subprocess.TimeoutExpired:
             log.error("Restore timed out for %s", desktop_id)
             return False
@@ -949,47 +1173,16 @@ class DesktopManager:
     # -- File operations (docker cp) --
 
     def file_upload(self, desktop_id: str, container_path: str, data: bytes) -> bool:
-        """Upload file into container via docker cp."""
+        """Upload a file into the desktop, as the desktop user (like shell commands).
+
+        Not `docker cp`: it writes as root to any path, and the socket proxy refuses it anyway.
+        """
         container_path = _validate_container_path(container_path)
         info = self._desktops.get(desktop_id)
         if not info or info.state not in (DesktopState.RUNNING, DesktopState.PAUSED):
             return False
-        container_name = f"{CONTAINER_PREFIX}{desktop_id}"
         try:
-            # docker cp reads from stdin with -
-            # Use tar to send single file
-            import tarfile
-            import io
-            tar_buf = io.BytesIO()
-            with tarfile.open(fileobj=tar_buf, mode="w") as tar:
-                ti = tarfile.TarInfo(name=container_path.split("/")[-1])
-                ti.size = len(data)
-                ti.uid = 1000
-                ti.gid = 1000
-                tar.addfile(ti, io.BytesIO(data))
-            tar_buf.seek(0)
-
-            dest_dir = "/".join(container_path.split("/")[:-1]) or "/tmp"
-            # Ensure directory exists
-            subprocess.run(
-                ["docker", "exec", "-u", "root", container_name,
-                 "mkdir", "-p", dest_dir],
-                capture_output=True, timeout=5,
-            )
-            result = subprocess.run(
-                ["docker", "cp", "-", f"{container_name}:{dest_dir}"],
-                input=tar_buf.read(), capture_output=True, timeout=30,
-            )
-            if result.returncode != 0:
-                log.error("Upload failed: %s", result.stderr[:200])
-                return False
-            # Fix ownership
-            subprocess.run(
-                ["docker", "exec", "-u", "root", container_name,
-                 "chown", "screenbox:screenbox", container_path],
-                capture_output=True, timeout=5,
-            )
-            return True
+            return upload_by_exec(f"{CONTAINER_PREFIX}{desktop_id}", container_path, data)
         except Exception as e:
             log.error("Upload error: %s", e)
             return False
@@ -1034,34 +1227,30 @@ class DesktopManager:
 
     def file_upload_tar(self, desktop_id: str, tar_data: bytes,
                         dest_dir: str = "/home/screenbox") -> bool:
-        """Upload and extract a tar.gz archive into container."""
+        """Upload a tar.gz archive and extract it, as the desktop user.
+
+        It used to extract as root and then `chown -R` the destination: with dest_dir=/etc an
+        archive took over the desktop.
+        """
         dest_dir = _validate_container_path(dest_dir)
         info = self._desktops.get(desktop_id)
         if not info or info.state not in (DesktopState.RUNNING, DesktopState.PAUSED):
             return False
         container_name = f"{CONTAINER_PREFIX}{desktop_id}"
+        import secrets
+        archive = f"/tmp/.sbupload-{secrets.token_hex(8)}.tar.gz"
         try:
-            # Ensure dest exists
-            subprocess.run(
-                ["docker", "exec", "-u", "root", container_name,
-                 "mkdir", "-p", dest_dir],
-                capture_output=True, timeout=5,
-            )
+            if not upload_by_exec(container_name, archive, tar_data):
+                return False
             result = subprocess.run(
-                ["docker", "exec", "-i", "-u", "root", container_name,
-                 "tar", "xzf", "-", "-C", dest_dir,
-                 "--no-same-owner", "--no-same-permissions"],
-                input=tar_data, capture_output=True, timeout=120,
+                ["docker", "exec", "-u", "screenbox", container_name, "sh", "-c",
+                 'mkdir -p "$2" && tar xzf "$1" -C "$2" --no-same-owner --no-same-permissions; '
+                 'rc=$?; rm -f "$1"; exit $rc', "_", archive, dest_dir],
+                capture_output=True, timeout=120,
             )
             if result.returncode > 1:
-                log.error("Upload tar failed: %s", result.stderr[:200])
+                log.error("Upload tar failed: %s", (result.stderr or b"")[:200])
                 return False
-            # Fix ownership
-            subprocess.run(
-                ["docker", "exec", "-u", "root", container_name,
-                 "chown", "-R", "screenbox:screenbox", dest_dir],
-                capture_output=True, timeout=30,
-            )
             return True
         except Exception as e:
             log.error("Upload tar error: %s", e)
@@ -1105,8 +1294,10 @@ class DesktopManager:
         If snapshot_name is None, uses the latest snapshot.
         """
         src_dir = self.config.snapshot_dir(source_desktop_id)
+        _validate_desktop_id(source_desktop_id)
+        _validate_desktop_id(target_desktop_id)
         if snapshot_name:
-            src_path = src_dir / snapshot_name
+            src_path = _snapshot_file(src_dir, snapshot_name)
         else:
             snaps = sorted(src_dir.glob("snapshot-*.tar.gz"))
             if not snaps:
@@ -1310,7 +1501,7 @@ class DesktopManager:
         return None
 
     def smart_acquire(self, agent_id: str, label: str = None,
-                      desktop_id: str = None) -> dict:
+                      desktop_id: str = None, allowed=None) -> dict:
         """Smart acquire: reuse existing, pick idle, or fail with guidance.
 
         Priority:
@@ -1321,8 +1512,13 @@ class DesktopManager:
         """
         import uuid
 
+        # `allowed(desktop_id)`: may this caller take it (not assigned to another agent).
+        ok = allowed or (lambda _did: True)
+
         # Case 1: specific desktop requested
         if desktop_id:
+            if not ok(desktop_id):
+                return {"acquired": False, "error": f"Desktop '{desktop_id}' is assigned to another agent."}
             return self.acquire(desktop_id, agent_id)
 
         # Case 2: agent already has a desktop
@@ -1342,7 +1538,7 @@ class DesktopManager:
 
         # Case 3: find any idle running desktop
         for did, info in self._desktops.items():
-            if info.state == DesktopState.RUNNING and not info.acquired_by:
+            if info.state == DesktopState.RUNNING and not info.acquired_by and ok(did):
                 return self.acquire(did, agent_id)
 
         # Case 4: no available desktop

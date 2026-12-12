@@ -119,13 +119,13 @@ class TestWsBridge:
         # Send command from controller
         self._send(ctrl, {"id": 42, "type": "ping"})
 
-        # Extension receives command
+        # Extension receives command (the bridge numbers commands itself: every controller
+        # counts from 1)
         msg = self._recv(ext)
-        assert msg["id"] == 42
         assert msg["type"] == "ping"
 
-        # Extension sends response
-        self._send(ext, {"type": "response", "id": 42, "result": {"pong": True}})
+        # Extension sends response with the id it got
+        self._send(ext, {"type": "response", "id": msg["id"], "result": {"pong": True}})
 
         # Controller receives response
         resp = self._recv(ctrl)
@@ -137,7 +137,7 @@ class TestWsBridge:
         ctrl.close()
 
     def test_multiple_controllers(self, bridge):
-        """Multiple controllers can connect; all receive extension responses."""
+        """Multiple controllers can connect; a reply goes only to the one that asked."""
         port, proc = bridge
 
         ext = self._ws_connect(port, "/extension")
@@ -152,16 +152,15 @@ class TestWsBridge:
 
         # Extension gets it
         msg = self._recv(ext)
-        assert msg["id"] == 1
 
         # Extension responds
-        self._send(ext, {"type": "response", "id": 1, "result": "ok"})
+        self._send(ext, {"type": "response", "id": msg["id"], "result": "ok"})
 
-        # Both controllers receive
+        # Only the asker receives it, with its own id
         r1 = self._recv(ctrl1)
-        r2 = self._recv(ctrl2)
-        assert r1["result"] == "ok"
-        assert r2["result"] == "ok"
+        assert r1["result"] == "ok" and r1["id"] == 1
+        with pytest.raises(Exception):
+            self._recv(ctrl2, timeout=0.5)
 
         ext.close()
         ctrl1.close()

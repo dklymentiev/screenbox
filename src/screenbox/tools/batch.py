@@ -77,7 +77,7 @@ def register(mcp, get_desktop, get_manager, log_action, app_catalog):
     }
 
     @mcp.tool()
-    def desktop_batch(desktop_id: str, actions: str,
+    def desktop_batch(desktop_id: str, actions: str | list[dict],
                       intent: str = "",
                       step: str = "") -> str:
         """Execute a sequence of actions in one call. Much faster than separate tool calls.
@@ -102,7 +102,7 @@ def register(mcp, get_desktop, get_manager, log_action, app_catalog):
 
         Args:
             desktop_id: Desktop to run actions on
-            actions: JSON array of action objects
+            actions: JSON array of action objects (a list, or the same as a string)
         """
         t0 = time.time()
         d = get_desktop(desktop_id)

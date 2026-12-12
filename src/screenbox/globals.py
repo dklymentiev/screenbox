@@ -47,6 +47,8 @@ token_auth: TokenAuth | None = TokenAuth(base_dir=config.base_dir) if _auth_enab
 
 # -- Agent Registry (SQLite) --
 registry = Registry(config.base_dir / "screenbox.db")
+# Locked desktops cannot be destroyed or have their data deleted, whatever the entry point.
+manager.protection_check = registry.is_locked
 
 # -- Unified Access Guard --
 # Single auth controller for both MCP tools and HTTP API.
@@ -202,7 +204,12 @@ def get_desktop(desktop_id: str) -> Desktop:
         info.acquired_at = None
         info.session_token = None
     # Resolve identity: per-request contextvar > MCP session > env var
-    effective_agent = get_current_agent() or guard.current_agent or AGENT_ID
+    # Over the network the key is the identity; the server's own user name is not (it let
+    # anonymous calls through the strict check). stdio has one client, so the old fallback stays.
+    if _transport == "stdio":
+        effective_agent = get_current_agent() or guard.current_agent or AGENT_ID
+    else:
+        effective_agent = get_current_agent()
     effective_role = get_current_role()
     # Admin bypasses all access checks
     if effective_role != "admin":
@@ -220,146 +227,49 @@ def get_desktop(desktop_id: str) -> Desktop:
                    action_logger=get_logger(desktop_id), agent_id=effective_agent)
 
 
+def authorize_desktop(desktop_id: str) -> None:
+    """The access check every desktop tool runs first (see tools.register_all)."""
+    from .access import authorize_desktop as _authorize
+    fallback = (guard.current_agent or AGENT_ID) if _transport == "stdio" else None
+    _authorize(guard, manager, desktop_id, fallback_agent=fallback)
+
+
 # -- MCP server instance --
 
 MCP_INSTRUCTIONS = """\
-Screenbox: virtual desktops for AI agents.
+Screenbox: Linux desktops for AI agents. screenbox_info() lists desktops and config.
 
-**Start here:** call screenbox_info() to see architecture, config, and running desktops.
+Auth: X-API-Key or Authorization: Bearer, on every request. An admin registers an agent with \
+desktop_manage(action="register", agent_id=...); the agent keeps the api_key it returns.
 
-## Authentication
+## Web pages: desktop_chrome first
+- page_map: the page's controls, numbered, with a dialog shown alone when one is open.
+- real_click(element=N | text=... | selector=...): a real mouse click. It says what covers \
+the target instead of clicking under a dialog, and what changed on the page after the click \
+(no need to read the page again). By text it scrolls a list that loads more until the item \
+is there: do not scroll by hand first.
+- type(selector, text, clear?): click the field, then real typing.
+- attach(path, selector | text): put a desktop file into a page's file field.
+- page_read / view_read / content(selector): text.  wait_for("selector:..." | "url:..."): \
+returns as soon as it holds.
+- Replies carry modalNote when a window is open over the page and dialogs when a browser \
+alert/confirm was answered: read them before the next step.
+There is no eval and no CDP: page_map + real_click + type do the work.
 
-Identity is resolved from the `X-API-Key` or `Authorization: Bearer` header.
-- **Admin** (API token or admin key): full access to all desktops
-- **Agent** (registered api_key): access to own + shared desktops only
-- **New agent?** Register first: `desktop_manage(action="register", agent_id="my-name")` \
--> save the returned api_key, pass it via X-API-Key header
+## Other windows: screenshot -> look -> click
+desktop_screenshot shows a scaled image; get click points only from desktop_look(cell=N), \
+then desktop_click(x, y). Prefer desktop_key shortcuts and desktop_window actions \
+(activate, maximize, close) over clicking.
 
-## Tools
+## Text
+Browser fields: desktop_type. Long text in other apps: put it on the clipboard with \
+desktop_shell("printf '...' | DISPLAY=:99 xclip -selection clipboard"), then ctrl+v. \
+Files: write them with desktop_shell, faster than pasting into an editor.
 
-**Core (8):** desktop_screenshot, desktop_look, desktop_click, desktop_batch, \
-desktop_help, desktop_type, desktop_key, desktop_shell
-**Dispatchers (4):** desktop_chrome(action=...), desktop_window(action=...), \
-desktop_file(action=...), desktop_manage(action=...)
-**System (2):** screenbox_info (architecture, config, desktops), \
-screenbox_logs(desktop_id, limit?) -- read action history
+## After launching an app
+Take a screenshot first: dismiss restore/update dialogs and check focus before typing.
 
-## MANDATORY Workflow: screenshot -> look -> click
-
-**NEVER click without looking first.** desktop_look is the 2nd most used tool \
-after screenshot.
-
-1. `desktop_screenshot(id)` -- see what's on screen
-2. `desktop_look(id, cell=N)` -- OCR the area of interest, get precise coordinates
-3. `desktop_click(id, x, y)` -- click using coordinates from look
-
-## Interaction Priority (use highest available)
-
-1. **Chrome semantics (for browser content):** desktop_chrome(action="page_read") \
-for reading text, page_map for interactive elements. One call replaces 3-4 OCR cells. \
-ALWAYS try Chrome semantics FIRST when working with browser pages.
-2. **Window API:** desktop_window(action="minimize/maximize/activate/close") \
--- instant, no coordinates
-3. **Keyboard:** desktop_key("ctrl+s"), desktop_key("Tab"), desktop_key("Alt+F4") \
--- faster than clicking
-4. **Look + Click:** desktop_screenshot -> desktop_look(cell) -> desktop_click(x, y) \
--- precise OCR coords. Use desktop_look ONLY for click coordinates or non-browser windows.
-
-## Chrome Semantics (PREFERRED for browser)
-
-When Chrome is open, ALWAYS prefer these over screenshot+OCR:
-- `desktop_chrome(action="page_read")` -- full page text, one call
-- `desktop_chrome(action="page_map")` -- interactive elements with coordinates
-- `desktop_chrome(action="view_read")` -- visible viewport text only
-- `desktop_chrome(action="navigate", url=...)` -- go to URL directly
-
-Use desktop_look ONLY when you need precise pixel coordinates for clicking, \
-or when working with non-browser windows (file manager, terminal, etc.).
-
-## Observe Mode (desktop_click)
-
-desktop_click returns image + OCR around click point by default (observe=true).
-This eliminates the need for a separate screenshot after clicking.
-
-- After click: check returned image and OCR elements to verify result
-- Full screenshot only needed for initial orientation or major screen changes
-- observe=false: use when you don't need visual feedback (rapid sequential clicks)
-
-## Text Input Strategy (STRICT)
-
-**System apps (LibreOffice, terminal, file dialogs, text editors) -- use CLIPBOARD:**
-```
-desktop_shell(id, "printf 'col1\\tcol2\\nval1\\tval2' | DISPLAY=:99 xclip -selection clipboard")
-desktop_key(id, "ctrl+v")
-```
-- Instant paste, no per-character delay, no timeout on long text
-- Tab (\\t) and newline (\\n) work correctly in spreadsheet cells
-- Use desktop_type ONLY for short inputs (<20 chars)
-
-**Browser (Chrome, Firefox) -- use KEYBOARD (desktop_type):**
-- desktop_type for form inputs and search fields
-- Use clipboard (ctrl+v) only for long text in non-browser apps
-
-| Context | Method | Why |
-|---------|--------|-----|
-| Spreadsheet cells | clipboard | Speed, no timeout |
-| Terminal commands | clipboard | Speed, accuracy |
-| File dialog names | desktop_type | Short text |
-| Browser forms | desktop_type | Compatibility |
-| Browser search | desktop_type | Compatibility |
-
-## Key Patterns
-
-- Standard click: desktop_screenshot -> desktop_look(cell=N) -> desktop_click(x, y) \
-[observe returns image]
-- Quick verify after action: desktop_look(cell=0) -- OCR around current cursor, \
-no full screenshot
-- Menu navigation: desktop_click(menu) -> desktop_look(cell=N) -> desktop_click(item)
-- Tab rename (LibreOffice): desktop_click(tab, clicks=2) + desktop_type(name) + \
-key(Return) -- NOT context menu
-- Dark themes: desktop_screenshot(enhance=true) for better visibility
-- Popup menus: if desktop_click times out, use \
-desktop_shell("DISPLAY=:99 xdotool mousemove X Y && sleep 0.1 && \
-DISPLAY=:99 xdotool click 1")
-
-## GUI App Readiness (MANDATORY before typing/pasting)
-
-After launching any GUI application (mousepad, libreoffice, gimp, etc.):
-1. **Take a screenshot** to confirm the app window loaded
-2. **Check for dialogs** -- restore session, update, crash recovery, license. \
-Dismiss them BEFORE typing or pasting
-3. **Verify the target window has focus** -- use desktop_window(action="activate") \
-if unsure
-4. **Only then** send keystrokes (desktop_key, desktop_type)
-
-If you skip this, keystrokes go to the wrong window or into nothing. \
-The desktop does NOT guarantee focus order after app launch.
-
-**Saving files:** For structured text, prefer `desktop_shell("cat > file << 'EOF' ...")` \
-over GUI paste. It is faster, more reliable, and avoids focus issues. \
-Open the file in an editor AFTER writing it, for the user to see.
-
-## Intent (MANDATORY)
-
-Every tool call MUST include the `intent` parameter explaining WHY you are performing this action.
-Good intent describes the goal, not the action itself.
-- GOOD: intent="Find the Save button in the dialog"
-- GOOD: intent="Navigate to pricing page to compare plans"
-- BAD: intent="Click button" (too vague)
-- BAD: intent="" (empty)
-
-Intent is logged and used for knowledge compilation -- it helps future agents understand
-the reasoning behind each action.
-
-## Anti-Patterns
-
-- NEVER guess coordinates from full screenshots -- use look to get OCR coords
-- NEVER click title bar buttons -- use desktop_window actions
-- NEVER hover twice in menus -- second hover kills submenu
-- NEVER loop >2 times on wrong coordinates -- zoom in closer
-- NEVER use desktop_type for long text in system apps -- use clipboard
-- NEVER use clipboard paste in browser forms -- use desktop_type
-- NEVER use right-click context menu for tab rename -- use double-click
+Pass intent= on every call: why you are doing it (it is logged for later agents).
 """
 
 # Determine host for DNS rebinding protection.

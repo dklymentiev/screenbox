@@ -9,12 +9,12 @@ EXT_PATH="/opt/screenbox/extension"
 DISPLAY="${DISPLAY:-:99}"
 export DISPLAY
 
-# Kill existing Chrome (clean restart)
-# Use -x (exact name match) not -f (full cmdline) to avoid killing ourselves
-pkill -x chromium 2>/dev/null || true
-sleep 0.3
+# Close the running browser so that it writes its profile, and wait until it has exited.
+# The old "pkill; sleep 0.3; start" lost every login made in the last ~30 s (SIGTERM makes
+# Chromium exit without writing pending cookies). See close-chrome.sh.
+/opt/screenbox/bin/close-chrome.sh 8
 
-# Clean singleton locks (prevents "already running" errors)
+# Clean singleton locks (prevents "already running" errors). Safe now: no browser is running.
 rm -f "${CHROME_PROFILE}/SingletonLock" \
       "${CHROME_PROFILE}/SingletonSocket" \
       "${CHROME_PROFILE}/SingletonCookie" 2>/dev/null || true
@@ -64,9 +64,6 @@ ${CHROME_BIN} \
     --hide-crash-restore-bubble \
     --password-store=basic \
     --use-mock-keychain \
-    --remote-allow-origins=http://127.0.0.1:9222 \
-    --remote-debugging-port=9222 \
-    --remote-debugging-address=127.0.0.1 \
     --force-renderer-accessibility \
     --disable-gpu \
     --start-maximized \

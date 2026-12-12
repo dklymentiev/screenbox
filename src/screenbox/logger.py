@@ -54,6 +54,9 @@ class ActionLogger:
 
     def __init__(self, logs_dir: Path | str, desktop_id: str, log_keystrokes: bool = False,
                  session_id: str = None, agent_id: str = None):
+        import re as _re
+        if not _re.match(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$", desktop_id or ""):
+            raise ValueError(f"Invalid desktop_id for a log: {desktop_id!r}")  # it becomes a path
         self.desktop_id = desktop_id
         self.log_keystrokes = log_keystrokes
         self.session_id = session_id or _gen_session_id()
@@ -72,13 +75,36 @@ class ActionLogger:
         # Register session in index
         self._update_index("started")
 
+    # Values under these keys never reach a log file (register's api_key, login and acquire
+    # session tokens, share tokens, login's text=<api key>).
+    _SECRET_KEYS = {"api_key", "session_token", "token", "password", "secret", "key"}
+
+    @classmethod
+    def _scrub(cls, value, url_tokens=()):
+        if isinstance(value, dict):
+            toks = [v for k, v in value.items() if k in cls._SECRET_KEYS and isinstance(v, str) and v]
+            out = {}
+            for k, v in value.items():
+                out[k] = "[REDACTED]" if k in cls._SECRET_KEYS else cls._scrub(v, tuple(url_tokens) + tuple(toks))
+            return out
+        if isinstance(value, list):
+            return [cls._scrub(v, url_tokens) for v in value]
+        if isinstance(value, str):
+            for t in url_tokens:
+                if len(t) >= 6:
+                    value = value.replace(t, "[REDACTED]")
+        return value
+
     def log(self, tool: str, args: dict, result: Any = None,
             duration_ms: Optional[int] = None, agent_id: Optional[str] = None,
             error: Optional[str] = None,
             intent: Optional[str] = None, step: Optional[str] = None,
             **extra):
         """Write one structured action entry."""
-        safe_args = self._redact(tool, args)
+        safe_args = self._scrub(self._redact(tool, args))
+        if tool == "desktop_manage" and safe_args.get("action") == "login" and "text" in safe_args:
+            safe_args["text"] = "[REDACTED]"  # login takes the api key as text
+        result = self._scrub(result)
         level = "error" if error else "info"
 
         entry = {
@@ -196,7 +222,8 @@ class ActionLogger:
             return args
 
         safe = dict(args)
-        if tool in ("desktop_type",) and "text" in safe:
+        # Anything typed or put on the clipboard may be a password: its length only.
+        if ("type" in tool or "clipboard" in tool) and isinstance(safe.get("text"), str):
             safe["text"] = f"[REDACTED {len(safe['text'])} chars]"
         return safe
 

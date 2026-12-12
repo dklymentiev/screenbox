@@ -151,16 +151,28 @@ class InputMixin:
 
     # -- Keyboard (xdotool -- primary for typing) --
 
-    def _ensure_focus(self) -> None:
-        """Activate the window under the current cursor position.
+    # Keeps the active window when it is a real one (an app window or a
+    # dialog); otherwise activates the window under the cursor.
+    _FOCUS_CMD = (
+        "ACT=$(xdotool getactivewindow 2>/dev/null); "
+        "TYPE=$(xprop -id \"$ACT\" _NET_WM_WINDOW_TYPE 2>/dev/null); "
+        "case \"$TYPE\" in *_NORMAL*|*_DIALOG*) exit 0;; esac; "
+        "WID=$(xdotool getmouselocation --shell | grep WINDOW | cut -d= -f2) && "
+        "xdotool windowactivate $WID 2>/dev/null; sleep 0.05")
 
-        This ensures keyboard input goes to the expected window,
-        mirroring what click() does before mouse events.
+    def _ensure_focus(self) -> None:
+        """Make sure keyboard input has a window to go to.
+
+        The window the agent chose (by clicking it, desktop_window activate,
+        or launching an app) keeps the focus. Only when no app window is
+        active (nothing, the desktop, the panel) is the window under the
+        cursor activated, as click() does. Activating the window under the
+        cursor every time sent keystrokes to whatever the mouse rested on:
+        after launching an app from the menu, or activating a window by ID,
+        typed text went to the browser behind it.
         """
         try:
-            self._exec(["env", f"DISPLAY={DISPLAY}", "bash", "-c",
-                "WID=$(xdotool getmouselocation --shell | grep WINDOW | cut -d= -f2) && "
-                "xdotool windowactivate $WID 2>/dev/null; sleep 0.05"])
+            self._exec(["env", f"DISPLAY={DISPLAY}", "bash", "-c", self._FOCUS_CMD])
         except Exception:
             pass  # best-effort: don't fail keyboard ops if focus fails
 

@@ -31,6 +31,10 @@ def mgr():
     config._data["image"] = "screenbox-base:debian-test"
     config._data["port_bind_address"] = "127.0.0.1"
     config._data["max_desktops"] = 10  # extra headroom for tests
+    # Never adopt the host's real desktops: the teardown below destroys everything the
+    # manager knows. Allow the many destroys this suite performs.
+    config._data["adopt_existing"] = False
+    config._data["destroy_max_per_minute"] = 100
     m = DesktopManager(config)
     yield m
     # Cleanup all test desktops

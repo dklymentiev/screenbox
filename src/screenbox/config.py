@@ -38,6 +38,10 @@ DEFAULT_CONFIG = {
     "auto_snapshot_minutes": 30,  # 0 = disabled; periodic auto-snapshot interval
     "encrypt_snapshots": True,  # encrypt snapshots with age
     "require_intent": False,  # warn when tool calls have no intent parameter
+    "session_ttl": 3600,           # max MCP session age in seconds (0=unlimited)
+    "session_idle_timeout": 600,   # idle timeout before GC eviction (seconds)
+    "session_max": 200,            # max concurrent MCP sessions (0=unlimited)
+    "session_gc_interval": 60,     # GC sweep interval (seconds)
 }
 
 
@@ -118,6 +122,20 @@ class Config:
     @property
     def port_bind_address(self) -> str:
         return self.get("port_bind_address", "127.0.0.1")
+
+    @property
+    def desktop_dns(self) -> list[str]:
+        """Resolvers for desktop containers, in order.
+
+        Public resolvers by default: they keep package installs and builds
+        reliable (WSL2 hung without them). A host whose desktops must also
+        reach names on its own network puts the LAN resolver first, e.g.
+        SCREENBOX_DESKTOP_DNS=192.168.1.1,8.8.8.8; Docker falls back to the
+        next one when it does not answer."""
+        raw = os.environ.get("SCREENBOX_DESKTOP_DNS") or self.get("desktop_dns", "8.8.8.8,1.1.1.1")
+        if isinstance(raw, (list, tuple)):
+            return [str(x).strip() for x in raw if str(x).strip()]
+        return [x.strip() for x in str(raw).split(",") if x.strip()]
 
     @property
     def look_factor(self) -> float:

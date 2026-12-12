@@ -4,7 +4,7 @@ import os
 import re
 from pathlib import Path
 
-__version__ = "0.16.1"
+__version__ = "0.17.0"
 
 _VALID_ID = re.compile(r'^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$')
 
@@ -18,7 +18,9 @@ DISK_QUOTA_MB = int(os.environ.get("SCREENBOX_DISK_QUOTA_MB", "2048"))
 API_TOKEN = os.environ.get("SCREENBOX_API_TOKEN", "")
 # Dashboard auth mode: "token" = prompt for token (legacy), "none" = no auth,
 # "auto" = auto-set session cookie for browser visitors (default)
-DASHBOARD_AUTH = os.environ.get("SCREENBOX_DASHBOARD_AUTH", "auto")
+# "token" (default): open the dashboard once with ?token=<API token>. "auto": any browser that
+# reaches it gets a session; use only behind a login (a reverse proxy with SSO).
+DASHBOARD_AUTH = os.environ.get("SCREENBOX_DASHBOARD_AUTH", "token")
 CONFIG_FILE = os.path.join(DESKTOPS_DIR, ".dashboard-config.json")
 DOCKER_NETWORK = os.environ.get("SCREENBOX_DOCKER_NETWORK", "bridge")
 DESKTOP_IMAGE = os.environ.get("SCREENBOX_DESKTOP_IMAGE", "screenbox:latest")

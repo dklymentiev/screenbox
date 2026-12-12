@@ -101,11 +101,9 @@ RUN useradd -m -s /bin/bash -u 1000 screenbox \
     && echo 'ulimit -c 0' >> /home/screenbox/.bashrc \
     && echo '* hard core 0' >> /etc/security/limits.conf
 
-# Extension files (copy as root for CRX build)
+# Operator 3.3 extension (config.json is written at start by setup-extension.py)
 COPY extension/ /opt/screenbox/extension/
-COPY build-and-install-extension.sh /tmp/build-and-install-extension.sh
-RUN chmod +x /tmp/build-and-install-extension.sh && /tmp/build-and-install-extension.sh && rm /tmp/build-and-install-extension.sh \
-    && chown -R screenbox:screenbox /home/screenbox/ \
+RUN chown -R screenbox:screenbox /home/screenbox/ \
     && chown -R screenbox:screenbox /opt/screenbox/extension/
 
 # XFCE config: defaults in /opt (survive bind mounts), also pre-populate .config
@@ -146,9 +144,11 @@ RUN chmod +x /home/screenbox/Desktop/*.desktop /opt/screenbox/defaults/*.desktop
     chown -R screenbox:screenbox /home/screenbox/Desktop /opt/screenbox/defaults
 
 # System scripts -> /opt/screenbox/bin/ (keep home dir clean)
-COPY ws-bridge.py setup-extension.py click-indicator.py grid-overlay.py vision-watch.py entrypoint.sh start-chrome.sh /opt/screenbox/bin/
-RUN chmod +x /opt/screenbox/bin/entrypoint.sh /opt/screenbox/bin/start-chrome.sh && \
-    chown -R screenbox:screenbox /opt/screenbox/bin
+COPY ws-bridge.py setup-extension.py click-indicator.py grid-overlay.py vision-watch.py entrypoint.sh start-chrome.sh close-chrome.sh open-chrome.sh /opt/screenbox/bin/
+# Root-owned: entrypoint.sh runs as root on every start, so a user-owned copy made any shell in
+# the desktop root after the next restart.
+RUN chmod 755 /opt/screenbox/bin/entrypoint.sh /opt/screenbox/bin/start-chrome.sh /opt/screenbox/bin/close-chrome.sh /opt/screenbox/bin/open-chrome.sh && \
+    chown -R root:root /opt/screenbox/bin && chmod -R go-w /opt/screenbox/bin
 
 WORKDIR /home/screenbox
 

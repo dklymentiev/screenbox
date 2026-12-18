@@ -4,7 +4,7 @@ Real desktops for AI agents.
 
 Screenbox gives any MCP-compatible AI agent (Claude, Cursor, Copilot, etc.) its own isolated virtual desktop with a real Chromium browser. Your agents see, click, type, and navigate -- just like a human would. You watch them work via RDP or VNC. You take control when they need help.
 
-Each desktop is a fully isolated Docker container. No bind mounts -- files move only through explicit API calls. Save and restore state with snapshots. Everything runs on your machine.
+Each desktop is a fully isolated Docker container. No host folders are mounted (the pip setup mounts only the desktop's own folder under `~/.screenbox`) -- files move only through explicit API calls. Save and restore state with snapshots. Everything runs on your machine.
 
 <!-- mcp-name: io.github.dklymentiev/screenbox -->
 
@@ -191,7 +191,7 @@ See [SECURITY.md](SECURITY.md) for vulnerability reporting and detailed security
 
 - **MCP-native** -- works with Claude Desktop, Claude Code, Cursor, or any MCP client
 - **Real Chromium** -- not headless, not Playwright, no debugging port. A read-only extension tells the agent what is on the page; clicks and typing are real mouse and keyboard input
-- **Fully isolated** -- each desktop is an isolated Docker container. No bind mounts, no host access
+- **Fully isolated** -- each desktop is an isolated Docker container. No host access; the pip setup mounts only the desktop's own folder under `~/.screenbox`
 - **Snapshots** -- save and restore desktop state (files, sessions) on demand
 - **Observable** -- watch agents work live via RDP or VNC
 - **Human-in-the-loop** -- take mouse/keyboard control, help the agent, release control
@@ -350,7 +350,7 @@ Screenbox MCP Server (Python, docker.sock)
 
 ## Data & Isolation
 
-Desktops are **fully isolated** -- no bind mounts between container and host. Files only move through explicit API calls.
+Desktops are **fully isolated** -- with Docker Compose no bind mounts between container and host; with pip install a desktop gets only its own folder, `~/.screenbox/desktops/<id>` (profile, recordings, knowledge). Files only move through explicit API calls.
 
 ```
 ~/.screenbox/

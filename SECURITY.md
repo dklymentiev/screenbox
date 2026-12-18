@@ -37,7 +37,7 @@ open run code inside them, so a desktop is treated as untrusted.
   not the registry or other desktops' files. This needs Docker Engine 25+ (API 1.45+); on older
   engines desktops are not created, unless `unsafe_full_data_mount: true` is set in the
   config (then every desktop gets the whole volume: only for fully trusted desktops).
-- **No host access.** No bind mounts, no host network, memory and CPU limits.
+- **No host access.** No host network, memory and CPU limits. No bind mounts with Docker Compose; a server installed with pip runs on the host and mounts only the desktop's own folder, `~/.screenbox/desktops/<id>`.
 - **The dashboard refuses requests that arrive from a desktop network.**
 
 ### Authentication

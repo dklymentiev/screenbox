@@ -1,6 +1,7 @@
 # Screenbox setup & update for Windows
-# First run: generates .env, builds images, shows onboarding
-# Update: rebuilds images, restarts services
+# First run: generates .env, pulls images (-Build: builds them), shows onboarding
+# Update: pulls (or rebuilds) images, restarts services
+param([switch]$Build)
 
 $ErrorActionPreference = "Continue"
 Push-Location $PSScriptRoot
@@ -121,15 +122,28 @@ function Invoke-Step {
     Write-Host "[OK] Done ($total`s)" -ForegroundColor Green
 }
 
-# 4. Build all images
-Invoke-Step "[1/4] Building desktop image" {
-    docker build -f docker/Dockerfile -t screenbox:latest docker/
-}
+# 4. Images: pull this release from GHCR, or build from source with -Build
+$Version = ((Select-String -Path pyproject.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value)
+if ($Build) {
+    Invoke-Step "[1/4] Building desktop image" {
+        docker build -f docker/Dockerfile -t screenbox:latest docker/
+    }
 
-Invoke-Step "[2/4] Building proxy, MCP server and dashboard" {
-    $env:DOCKER_BUILDKIT = "0"
-    docker compose build screenbox-socket-proxy screenbox-mcp screenbox-dashboard
-    $env:DOCKER_BUILDKIT = $null
+    Invoke-Step "[2/4] Building proxy, MCP server and dashboard" {
+        $env:DOCKER_BUILDKIT = "0"
+        docker compose build screenbox-socket-proxy screenbox-mcp screenbox-dashboard
+        $env:DOCKER_BUILDKIT = $null
+    }
+} else {
+    # Desktops are started from screenbox:latest, so the pulled desktop image takes that name.
+    Invoke-Step "[1/4] Pulling desktop image $Version" {
+        docker pull "ghcr.io/dklymentiev/screenbox-desktop:$Version"
+        if ($LASTEXITCODE -eq 0) { docker tag "ghcr.io/dklymentiev/screenbox-desktop:$Version" screenbox:latest }
+    }
+
+    Invoke-Step "[2/4] Pulling proxy, MCP server and dashboard" {
+        docker compose pull screenbox-socket-proxy screenbox-mcp screenbox-dashboard
+    }
 }
 
 Invoke-Step "[3/4] Starting services" {

@@ -1,8 +1,8 @@
 #!/bin/bash
 # Screenbox setup & update
 # Works on Linux, macOS, Windows (Git Bash / WSL)
-# First run: generates .env, builds images, shows onboarding
-# Update: rebuilds images, restarts services
+# First run: generates .env, pulls images (--build: builds them), shows onboarding
+# Update: pulls (or rebuilds) images, restarts services
 set -e
 
 cd "$(dirname "$0")"
@@ -90,16 +90,25 @@ cat > .mcp.json << MCPEOF
 MCPEOF
 echo "[OK] .mcp.json"
 
-# 4. Build all images
+# 4. Images: pull this release from GHCR, or build from source with --build
+VERSION=$(grep -m1 '^version' pyproject.toml | cut -d'"' -f2)
 echo ""
-echo "Building desktop image..."
-docker build -f docker/Dockerfile -t screenbox:latest docker/
-echo "[OK] Desktop image"
-
-echo ""
-echo "Building MCP server and dashboard..."
-DOCKER_BUILDKIT=0 docker compose build screenbox-socket-proxy screenbox-mcp screenbox-dashboard
-echo "[OK] All images built"
+if [ "${1:-}" = "--build" ]; then
+  echo "Building desktop image..."
+  docker build -f docker/Dockerfile -t screenbox:latest docker/
+  echo "[OK] Desktop image"
+  echo ""
+  echo "Building MCP server and dashboard..."
+  DOCKER_BUILDKIT=0 docker compose build screenbox-socket-proxy screenbox-mcp screenbox-dashboard
+  echo "[OK] All images built"
+else
+  echo "Pulling Screenbox $VERSION images..."
+  # Desktops are started from screenbox:latest, so the pulled desktop image takes that name.
+  docker pull "ghcr.io/dklymentiev/screenbox-desktop:$VERSION"
+  docker tag "ghcr.io/dklymentiev/screenbox-desktop:$VERSION" screenbox:latest
+  docker compose pull screenbox-socket-proxy screenbox-mcp screenbox-dashboard
+  echo "[OK] All images pulled (build from source instead: ./setup.sh --build)"
+fi
 
 # 5. Stop old containers and start new ones
 echo ""

@@ -1,6 +1,7 @@
 # Screenbox -- Virtual Desktop Manager
-# Setup: ./setup.sh (generates .env + builds desktop image)
+# Setup: ./setup.sh (generates .env, pulls the release images from GHCR; --build builds them here)
 # Start: docker compose up -d
+# SCREENBOX_VERSION picks the image tag; its default is this checkout's release.
 # Dashboard: http://localhost:16000
 # MCP: http://localhost:8080/mcp
 
@@ -17,7 +18,7 @@ services:
     profiles: ["build"]
 
   screenbox-socket-proxy:
-    image: screenbox-docker-proxy:latest
+    image: ghcr.io/dklymentiev/screenbox-docker-proxy:${SCREENBOX_VERSION:-0.17.1}
     build:
       context: docker
       dockerfile: proxy/Dockerfile
@@ -37,6 +38,7 @@ services:
   screenbox-mcp:
     depends_on:
       - screenbox-socket-proxy
+    image: ghcr.io/dklymentiev/screenbox-mcp:${SCREENBOX_VERSION:-0.17.1}
     build:
       context: .
       dockerfile: docker/mcp/Dockerfile
@@ -78,6 +80,7 @@ services:
     container_name: screenbox-dashboard
     depends_on:
       - screenbox-mcp
+    image: ghcr.io/dklymentiev/screenbox-dashboard:${SCREENBOX_VERSION:-0.17.1}
     build:
       context: dashboard
       dockerfile: Dockerfile

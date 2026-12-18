@@ -1,0 +1,22 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.dklymentiev/screenbox",
+  "title": "Screenbox",
+  "description": "Isolated virtual desktops with a real Chromium browser for AI agents. Runs on your Docker.",
+  "repository": {
+    "url": "https://github.com/dklymentiev/screenbox",
+    "source": "github"
+  },
+  "websiteUrl": "https://screenbox.dev",
+  "version": "0.17.1",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "screenbox-mcp",
+      "version": "0.17.1",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

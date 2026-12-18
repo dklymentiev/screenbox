@@ -87,6 +87,22 @@ Supports stdio and streamable HTTP. Configure in `.cursor/mcp.json` (project) or
 }
 ```
 
+### VS Code
+
+Supports streamable HTTP and stdio. Configure in `.vscode/mcp.json` (workspace) or the user `mcp.json`:
+
+```json
+{
+  "servers": {
+    "screenbox": {
+      "type": "http",
+      "url": "http://localhost:8080/mcp",
+      "headers": { "Authorization": "Bearer <your-api-token>" }
+    }
+  }
+}
+```
+
 ### Other MCP Clients
 
 Any client implementing the MCP specification works with Screenbox. Use streamable HTTP for remote setups, stdio for local.

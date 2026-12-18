@@ -6,61 +6,88 @@ Screenbox gives any MCP-compatible AI agent (Claude, Cursor, Copilot, etc.) its 
 
 Each desktop is a fully isolated Docker container. No bind mounts -- files move only through explicit API calls. Save and restore state with snapshots. Everything runs on your machine.
 
+<!-- mcp-name: io.github.dklymentiev/screenbox -->
+
 ## Demo
 
 ![Screenbox Demo](https://github.com/user-attachments/assets/0af9f973-fd53-45b5-a951-e81f071a059a)
 
 ## Quick Start
 
-### Option A: Docker Compose (recommended)
-
-Full setup with dashboard, multi-desktop support, and web UI.
+Needs Docker. Full setup with dashboard and multi-desktop support:
 
 ```bash
-git clone https://github.com/dklymentiev/screenbox.git
-cd screenbox
-./setup.sh          # generates .env, builds desktop image + services
-docker compose up -d
+git clone https://github.com/dklymentiev/screenbox.git && cd screenbox
+./setup.sh          # generates .env and an API token, pulls the release images, starts everything
 ```
 
-Dashboard: http://localhost:16000
-MCP endpoint: http://localhost:8080/mcp
+Windows: `.\setup.ps1`. To build the images from source instead of pulling them: `./setup.sh --build`.
 
-Add to your MCP client (Claude Desktop, Claude Code, Cursor):
+Dashboard: http://localhost:16000 -- MCP endpoint: http://localhost:8080/mcp
+
+### Connect your client
+
+`setup.sh` prints your token and writes a ready `.mcp.json` for Claude Code in the repo folder.
+From anywhere else:
+
+**Claude Code**
+
+```bash
+claude mcp add screenbox --transport http --header "Authorization: Bearer <your-api-token>" http://localhost:8080/mcp
+```
+
+**Cursor** (`.cursor/mcp.json`), **Claude Desktop** and most other clients:
 
 ```json
 {
   "mcpServers": {
     "screenbox": {
-      "url": "http://localhost:8080/mcp"
+      "url": "http://localhost:8080/mcp",
+      "headers": { "Authorization": "Bearer <your-api-token>" }
     }
   }
 }
 ```
 
-### Option B: pip install (single agent, no dashboard)
-
-Lightweight setup -- MCP server runs locally via stdio.
-
-```bash
-pip install screenbox-mcp
-docker build -f docker/Dockerfile -t screenbox:latest docker/
-```
+**VS Code** (`.vscode/mcp.json`):
 
 ```json
 {
-  "mcpServers": {
+  "servers": {
     "screenbox": {
-      "command": "python3",
-      "args": ["-m", "screenbox"]
+      "type": "http",
+      "url": "http://localhost:8080/mcp",
+      "headers": { "Authorization": "Bearer <your-api-token>" }
     }
   }
 }
 ```
+
+More clients and transports: [docs/mcp-compatibility.md](docs/mcp-compatibility.md).
 
 Then tell your agent:
 
 > "Create a desktop and go to github.com"
+
+### Without Docker Compose: pip install (single agent, stdio, no dashboard)
+
+```bash
+pip install screenbox-mcp
+docker pull ghcr.io/dklymentiev/screenbox-desktop:0.17.1
+docker tag ghcr.io/dklymentiev/screenbox-desktop:0.17.1 screenbox:latest
+```
+
+```json
+{
+  "mcpServers": {
+    "screenbox": {
+      "command": "screenbox-mcp"
+    }
+  }
+}
+```
+
+The MCP server then runs on your machine and starts desktop containers through your local Docker.
 
 ## Authentication
 
@@ -110,45 +137,10 @@ via header or `?token=` URL param to skip the login step.
 
 ### MCP Client Config
 
-**Option A -- headers (if your MCP client supports them):**
-
-```json
-{
-  "mcpServers": {
-    "screenbox": {
-      "url": "http://localhost:8080/mcp",
-      "headers": {
-        "Authorization": "Bearer <your-api-token>"
-      }
-    }
-  }
-}
-```
-
-**Option B -- token in URL (for clients that cannot send headers).** Prefer Option A: a URL is easier
-to leak (shell history, client configs). Screenbox redacts it from its own access log.
-
-```json
-{
-  "mcpServers": {
-    "screenbox": {
-      "url": "http://localhost:8080/mcp?token=<your-api-token>"
-    }
-  }
-}
-```
-
-**Option C -- no auth (strict mode off):**
-
-```json
-{
-  "mcpServers": {
-    "screenbox": {
-      "url": "http://localhost:8080/mcp"
-    }
-  }
-}
-```
+Send the token in a header, as in [Quick Start](#connect-your-client). For a client that cannot
+send headers, `http://localhost:8080/mcp?token=<your-api-token>` works too; a URL is easier to leak
+(shell history, client configs), though Screenbox redacts it from its own access log. With strict
+mode off, the bare URL needs no token.
 
 ## What Your Agent Can Do
 
@@ -204,7 +196,7 @@ See [SECURITY.md](SECURITY.md) for vulnerability reporting and detailed security
 - **Observable** -- watch agents work live via RDP or VNC
 - **Human-in-the-loop** -- take mouse/keyboard control, help the agent, release control
 - **Semantic element map** -- agents get a structured map of all interactive elements with coordinates
-- **Cross-platform** -- Linux (native Docker), macOS (Docker Desktop), Windows (WSL2)
+- **Runs where Docker runs** -- developed and tested on Linux; `setup.sh` also covers macOS (Docker Desktop) and `setup.ps1` Windows. Images are amd64: Apple Silicon runs them under emulation
 - **Lightweight** -- ~2 GB RAM per desktop, no GPU needed
 - **Knowledge compilation** -- agents learn from past sessions. Action logs are compiled into reusable knowledge facts that are auto-injected into future interactions
 
@@ -389,7 +381,10 @@ Agent: desktop_manage(action="snapshot_restore", desktop_id="worker-1")
 
 ## Docker Images
 
-Build the desktop container image (`setup.sh` does this automatically):
+Every release publishes four images to GHCR: `screenbox-desktop`, `screenbox-mcp`,
+`screenbox-dashboard` and `screenbox-docker-proxy`, all under `ghcr.io/dklymentiev/`, tagged with
+the version and `latest`. `setup.sh` pulls the version of your checkout and names the desktop image
+`screenbox:latest`, which is what new desktops start from. To build the desktop image yourself:
 
 ```bash
 docker build -f docker/Dockerfile -t screenbox:latest docker/
@@ -453,11 +448,11 @@ Streamable HTTP is stateless -- survives container restarts without breaking cli
 ### Docker Compose
 
 ```bash
-./setup.sh           # one-time: generates .env, builds all images
+./setup.sh           # one-time: generates .env, pulls the images (--build: builds them)
 docker compose up -d # start MCP server + dashboard
 ```
 
-`setup.sh` generates an API token, creates data directories, and builds the desktop image. After setup, `docker compose up -d` is all you need.
+`setup.sh` generates an API token, creates data directories, and pulls the images of this release (`SCREENBOX_VERSION` in `.env` picks another tag). After setup, `docker compose up -d` is all you need.
 
 The MCP server has direct docker.sock access and acts as the single controller for all desktop operations. The dashboard is a pure UI that proxies everything through the MCP HTTP API.
 
@@ -479,8 +474,10 @@ start). RDP/VNC host ports may change; the dashboard follows them.
 ```bash
 stamp=$(date +%Y%m%d)
 docker tag screenbox:latest screenbox:pre-upgrade-$stamp
-docker tag screenbox-screenbox-mcp:latest screenbox-screenbox-mcp:pre-upgrade-$stamp
-docker tag screenbox-screenbox-dashboard:latest screenbox-screenbox-dashboard:pre-upgrade-$stamp
+# Up to 0.17.0 the service images were built locally under these names; from 0.17.1 they are
+# versioned GHCR images and the old version stays on disk by itself.
+docker tag screenbox-screenbox-mcp:latest screenbox-screenbox-mcp:pre-upgrade-$stamp 2>/dev/null
+docker tag screenbox-screenbox-dashboard:latest screenbox-screenbox-dashboard:pre-upgrade-$stamp 2>/dev/null
 mkdir -p ~/screenbox-home-backup-$stamp
 for v in $(docker volume ls -q | grep -E '^screenbox-.*-home$'); do
   docker run --rm -v "$v":/h:ro -v ~/screenbox-home-backup-$stamp:/out screenbox:latest \
@@ -492,7 +489,7 @@ done
 
 ```bash
 git pull
-./setup.sh          # rebuilds all images, restarts the MCP server and the dashboard
+./setup.sh          # pulls the new images (--build: rebuilds them), restarts the MCP server and the dashboard
 ```
 
 **3. Recreate the desktops** with `scripts/upgrade-desktops.py`, run inside the MCP container.
@@ -517,9 +514,10 @@ move too.
 `desktop_manage(action="create", desktop_id=..., resolution=..., profile=...)` (the values are
 in the backup's `meta.json`), then run the script again with `--only` for the remaining ones.
 
-**Rollback.** Tag the `pre-upgrade-<stamp>` images back to `latest`, run
-`docker compose up -d --no-build`, and run the script again: the desktops are recreated on the
-old image, with their homes. A home volume itself can be restored from its `.tgz` with the same
+**Rollback.** Tag `screenbox:pre-upgrade-<stamp>` back to `screenbox:latest`, start the old
+services (from 0.17.1 on: `git checkout v<old>` and `docker compose up -d --no-build`; from 0.17.0
+and older: tag their `pre-upgrade-<stamp>` images back to `latest` and check out that tag), and run
+the script again: the desktops are recreated on the old image, with their homes. A home volume itself can be restored from its `.tgz` with the same
 `docker run ... tar xzf` the other way round, with the desktop destroyed.
 
 Old Docker images are preserved (untagged as `<none>`). Only `docker image prune` removes them.
@@ -546,7 +544,7 @@ Old Docker images are preserved (untagged as `<none>`). Only `docker image prune
 
 ## License
 
-AGPL-3.0 -- see [LICENSE](LICENSE)
+Copyright (C) 2026 Dmytro Klymentiev. Licensed under AGPL-3.0 -- see [LICENSE](LICENSE).
 
 ## Links
 

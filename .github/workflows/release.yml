@@ -1,0 +1,131 @@
+# Release: runs on a version tag (v0.17.1). Publishes the Python package to PyPI, the four images to
+# GHCR, then the server entry to the official MCP Registry. Nothing here runs on a plain push.
+#
+# One-time setup outside this file:
+# - PyPI: a trusted publisher for project screenbox-mcp, repo dklymentiev/screenbox, workflow
+#   release.yml (no API token is stored anywhere).
+# - GHCR: packages are created on the first run; make them public once in the package settings
+#   if GitHub created them private.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      # The tag, pyproject, server.json and the compose image tag must name one version, or the
+      # registry entry and the images point at a release that does not exist.
+      - name: Versions match the tag
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          py=$(python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          sj=$(python -c "import json;d=json.load(open('server.json'));print(d['version'], d['packages'][0]['version'])")
+          echo "tag=$tag pyproject=$py server.json=$sj"
+          test "$py" = "$tag"
+          test "$sj" = "$tag $tag"
+          grep -q "SCREENBOX_VERSION:-$tag}" docker-compose.yml
+      - name: Unit tests
+        run: |
+          pip install -q '.[dev]'
+          python -m pytest tests/ -q -p no:cacheprovider \
+            --ignore=tests/test_filesystem_api.py --ignore=tests/test_desktop_smoke.py --ignore=tests/test_integration.py
+
+  pypi:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # PyPI trusted publishing
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -q build && python -m build
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  images:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - name: screenbox-desktop
+            context: docker
+            file: docker/Dockerfile
+          - name: screenbox-mcp
+            context: .
+            file: docker/mcp/Dockerfile
+          - name: screenbox-dashboard
+            context: dashboard
+            file: dashboard/Dockerfile
+          - name: screenbox-docker-proxy
+            context: docker
+            file: docker/proxy/Dockerfile
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
+      - id: v
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          platforms: linux/amd64 # the desktop image is amd64-only (Chromium build); keep one platform for all
+          push: true
+          tags: |
+            ghcr.io/dklymentiev/${{ matrix.name }}:${{ steps.v.outputs.version }}
+            ghcr.io/dklymentiev/${{ matrix.name }}:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/dklymentiev/screenbox
+            org.opencontainers.image.licenses=AGPL-3.0-only
+
+  mcp-registry:
+    needs: pypi
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # MCP Registry login through GitHub OIDC
+      contents: read
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.28
+    steps:
+      - uses: actions/checkout@v5
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - name: Download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          archive="mcp-publisher_linux_amd64.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl -fsSL -o "$archive" "$base_url/$archive"
+          curl -fsSL -o "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+      # The registry reads the PyPI page to verify ownership, so the version must be visible there first.
+      - name: Wait for the PyPI release
+        timeout-minutes: 10
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          until curl -fsS -o /dev/null "https://pypi.org/pypi/screenbox-mcp/$v/json"; do sleep 15; done
+      - run: ./mcp-publisher login github-oidc
+      - run: ./mcp-publisher publish

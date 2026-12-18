@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.2 -- Starts without Docker
+
+- The MCP server starts and lists its tools when Docker is missing or not running. The Docker error (not installed, not running, permission denied) now comes back from the first desktop create, and create works as soon as Docker does. Catalogs that check a server by starting it in a sandbox without Docker (Glama) could not list Screenbox before.
+
 ## 0.17.1 -- Install without building
 
 - **Prebuilt images.** Each release publishes the desktop, MCP server, dashboard and socket proxy images to GHCR (`ghcr.io/dklymentiev/screenbox-*`). `setup.sh` and `setup.ps1` pull the images of the checked-out release; `--build` (`-Build`) builds them from source as before. `docker-compose.yml` names the images with `SCREENBOX_VERSION`, defaulting to this release.

@@ -62,6 +62,14 @@ class TestDesktopManager:
             mgr = DesktopManager(config)
         return mgr
 
+    def test_create_works_once_docker_is_up(self, config):
+        with patch("subprocess.run", side_effect=FileNotFoundError("docker")):
+            mgr = DesktopManager(config)
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
+            mgr._require_docker()
+        assert mgr._docker_error is None
+
     def test_init_checks_docker(self, config):
         with patch("subprocess.run") as mock_run:
             mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
@@ -69,26 +77,32 @@ class TestDesktopManager:
             # docker info should be called
             assert mock_run.call_count >= 1
 
+    # Without a working Docker the server still starts (catalogs start it in a sandbox
+    # without Docker to read the tool list); the reason comes back from create.
     def test_init_docker_not_found(self, config):
         with patch("subprocess.run", side_effect=FileNotFoundError()):
+            mgr = DesktopManager(config)
             with pytest.raises(RuntimeError, match="Docker not found"):
-                DesktopManager(config)
+                mgr.create("d1")
+        assert mgr.list_desktops() == []
 
     def test_init_docker_permission_denied(self, config):
         with patch("subprocess.run") as mock_run:
             mock_run.return_value = MagicMock(
                 returncode=1, stderr="permission denied"
             )
+            mgr = DesktopManager(config)
             with pytest.raises(RuntimeError, match="permission denied"):
-                DesktopManager(config)
+                mgr.create("d1")
 
     def test_init_docker_not_running(self, config):
         with patch("subprocess.run") as mock_run:
             mock_run.return_value = MagicMock(
                 returncode=1, stderr="Is the docker daemon running?"
             )
+            mgr = DesktopManager(config)
             with pytest.raises(RuntimeError, match="not running"):
-                DesktopManager(config)
+                mgr.create("d1")
 
     def test_list_empty(self, manager):
         assert manager.list_desktops() == []

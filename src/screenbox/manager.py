@@ -151,10 +151,27 @@ class DesktopManager:
         self.protection_check = None
         self._destroy_times: list[float] = []
         self._destroy_lock = threading.Lock()
-        self._check_docker()
-        if self.config.get("adopt_existing", True):
+        # A missing or stopped Docker does not stop the server: catalogs (Glama) start it
+        # in a sandbox without Docker only to read the tool list. The same error is raised
+        # on the first create instead (_require_docker).
+        self._docker_error: Optional[str] = None
+        try:
+            self._check_docker()
+        except RuntimeError as e:
+            self._docker_error = str(e)
+            log.error("%s Desktops cannot be created until Docker works.", e)
+        if self._docker_error is None and self.config.get("adopt_existing", True):
             self._recover_existing()
         self._start_sync_loop()
+
+    def _require_docker(self):
+        """Raise the Docker error from start-up, unless Docker works by now."""
+        if self._docker_error is None:
+            return
+        self._check_docker()
+        self._docker_error = None
+        if self.config.get("adopt_existing", True):
+            self._recover_existing()
 
     def _start_sync_loop(self):
         """Periodically sync in-memory state with Docker containers."""
@@ -556,6 +573,7 @@ class DesktopManager:
             profile_name: Name of the profile template used (for meta.json).
         """
         _validate_desktop_id(desktop_id)
+        self._require_docker()
         if desktop_id in self._desktops:
             existing = self._desktops[desktop_id]
             if existing.state == DesktopState.RUNNING:

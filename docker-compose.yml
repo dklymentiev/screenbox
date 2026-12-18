@@ -18,7 +18,7 @@ services:
     profiles: ["build"]
 
   screenbox-socket-proxy:
-    image: ghcr.io/dklymentiev/screenbox-docker-proxy:${SCREENBOX_VERSION:-0.17.1}
+    image: ghcr.io/dklymentiev/screenbox-docker-proxy:${SCREENBOX_VERSION:-0.17.2}
     build:
       context: docker
       dockerfile: proxy/Dockerfile
@@ -38,7 +38,7 @@ services:
   screenbox-mcp:
     depends_on:
       - screenbox-socket-proxy
-    image: ghcr.io/dklymentiev/screenbox-mcp:${SCREENBOX_VERSION:-0.17.1}
+    image: ghcr.io/dklymentiev/screenbox-mcp:${SCREENBOX_VERSION:-0.17.2}
     build:
       context: .
       dockerfile: docker/mcp/Dockerfile
@@ -80,7 +80,7 @@ services:
     container_name: screenbox-dashboard
     depends_on:
       - screenbox-mcp
-    image: ghcr.io/dklymentiev/screenbox-dashboard:${SCREENBOX_VERSION:-0.17.1}
+    image: ghcr.io/dklymentiev/screenbox-dashboard:${SCREENBOX_VERSION:-0.17.2}
     build:
       context: dashboard
       dockerfile: Dockerfile

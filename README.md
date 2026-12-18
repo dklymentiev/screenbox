@@ -75,8 +75,8 @@ Then tell your agent:
 
 ```bash
 pip install screenbox-mcp
-docker pull ghcr.io/dklymentiev/screenbox-desktop:0.17.1
-docker tag ghcr.io/dklymentiev/screenbox-desktop:0.17.1 screenbox:latest
+docker pull ghcr.io/dklymentiev/screenbox-desktop:0.17.2
+docker tag ghcr.io/dklymentiev/screenbox-desktop:0.17.2 screenbox:latest
 ```
 
 ```json

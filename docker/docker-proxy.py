@@ -42,6 +42,8 @@ ALLOWED = [
     ("POST",   r"/v[\d.]+/containers/[^/]+/start"),
     ("POST",   r"/v[\d.]+/containers/[^/]+/stop"),
     ("POST",   r"/v[\d.]+/containers/[^/]+/kill"),
+    ("POST",   r"/v[\d.]+/containers/[^/]+/pause"),
+    ("POST",   r"/v[\d.]+/containers/[^/]+/unpause"),
     ("DELETE",  r"/v[\d.]+/containers/[^/]+"),
     ("POST",   r"/v[\d.]+/containers/[^/]+/wait"),
     ("GET",    r"/v[\d.]+/info"),
@@ -59,6 +61,8 @@ ALLOWED = [
     ("GET",    r"/v[\d.]+/volumes"),
     ("GET",    r"/v[\d.]+/volumes/[^/]+"),
     ("POST",   r"/v[\d.]+/volumes/create"),
+    # delete_data removes a desktop home volume; only those names, never other volumes.
+    ("DELETE", r"/v[\d.]+/volumes/screenbox-[a-zA-Z0-9][a-zA-Z0-9_-]*-home"),
 ]
 
 # Every rule is anchored at both ends here; a query string is allowed after it.

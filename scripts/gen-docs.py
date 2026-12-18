@@ -118,29 +118,37 @@ def extract_tools():
 # ── 2. Extract API Endpoints ──
 
 def extract_api():
-    """Parse HTTP API endpoints from http_api.py."""
+    """Parse HTTP API endpoints from http_api.py: every @mcp.custom_route handler, with all its
+    methods and the first line of its own docstring. (A regex used to take the next handler's
+    docstring when one had none, and skipped routes with two methods.)"""
     endpoints = []
     api_file = SRC / "http_api.py"
     if not api_file.exists():
         return endpoints
 
-    source = api_file.read_text()
-
-    # Pattern: @mcp.custom_route("/api/path", methods=["METHOD"])
-    route_re = re.compile(
-        r'@mcp\.custom_route\("(/[^"]+)".*?methods=\["(\w+)"\].*?\)\s*\n'
-        r'\s*async def (\w+)\(.*?\).*?:\s*\n\s*"""([^"]*?)"""',
-        re.DOTALL
-    )
-
-    for m in route_re.finditer(source):
-        endpoints.append({
-            "path": m.group(1),
-            "method": m.group(2),
-            "handler": m.group(3),
-            "description": m.group(4).strip().split("\n")[0],
-        })
-
+    tree = ast.parse(api_file.read_text())
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.AsyncFunctionDef):
+            continue
+        for dec in node.decorator_list:
+            if not (isinstance(dec, ast.Call) and getattr(dec.func, "attr", "") == "custom_route"):
+                continue
+            path = dec.args[0].value
+            methods = ["GET"]
+            for kw in dec.keywords:
+                if kw.arg == "methods":
+                    methods = [e.value for e in kw.value.elts]
+            doc = ast.get_docstring(node) or ""
+            endpoints.append({
+                "path": path,
+                "method": ", ".join(methods),
+                "handler": node.name,
+                "description": doc.strip().split("\n")[0],
+                "line": node.lineno,
+            })
+    endpoints.sort(key=lambda e: e["line"])
+    for e in endpoints:
+        del e["line"]
     return endpoints
 
 

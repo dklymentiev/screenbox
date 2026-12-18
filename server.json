@@ -8,12 +8,12 @@
     "source": "github"
   },
   "websiteUrl": "https://screenbox.dev",
-  "version": "0.17.2",
+  "version": "0.17.3",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "screenbox-mcp",
-      "version": "0.17.2",
+      "version": "0.17.3",
       "transport": {
         "type": "stdio"
       }

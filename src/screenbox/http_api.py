@@ -77,6 +77,10 @@ else:
     )
 
 
+# Same rule as the manager's desktop ids: the id becomes a path segment.
+_DESKTOP_ID = __import__("re").compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$")
+
+
 def _check_auth(request: Request) -> bool:
     """Verify Bearer token (Authorization header only)."""
     if not _API_TOKEN:
@@ -115,6 +119,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/desktop/list", methods=["GET"])
     async def api_desktop_list(request: Request) -> Response:
+        """Admin: list all desktops with state, ports, owner lock and assignment."""
         if not _check_auth(request):
             return _auth_error()
         assignments = {a["desktop_id"]: a for a in registry.list_assignments()}
@@ -143,6 +148,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/desktop/status", methods=["GET"])
     async def api_desktop_status(request: Request) -> Response:
+        """Admin: state and ports of one desktop (?id=)."""
         if not _check_auth(request):
             return _auth_error()
         did = request.query_params.get("id", "")
@@ -166,7 +172,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/desktop/stats", methods=["GET"])
     async def api_desktop_stats(request: Request) -> Response:
-        """Per-desktop resource stats via cgroup files inside containers."""
+        """Admin: memory, CPU and disk use of every running desktop, read from its cgroup."""
         if not _check_auth(request):
             return _auth_error()
 
@@ -225,6 +231,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/desktop/create", methods=["POST"])
     async def api_desktop_create(request: Request) -> Response:
+        """Admin: create and start a desktop (id, label, url, resolution, image, profile)."""
         if not _check_auth(request):
             return _auth_error()
         body = await request.json()
@@ -263,6 +270,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/desktop/destroy", methods=["POST"])
     async def api_desktop_destroy(request: Request) -> Response:
+        """Admin: destroy a desktop; snapshots it first unless auto_snapshot is false."""
         if not _check_auth(request):
             return _auth_error()
         body = await request.json()
@@ -280,6 +288,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/desktop/delete-data", methods=["POST"])
     async def api_desktop_delete_data(request: Request) -> Response:
+        """Admin: delete the saved data of a desktop (its folder and home volume); use after destroy."""
         if not _check_auth(request):
             return _auth_error()
         body = await request.json()
@@ -289,11 +298,14 @@ def register(mcp):
         try:
             deleted = manager.delete_data(did)
             return JSONResponse({"ok": True, "desktop_id": did, "deleted": deleted})
+        except DestroyRefused as e:
+            return JSONResponse({"error": str(e), "deleted": False}, status_code=409)
         except Exception as e:
             return JSONResponse({"error": str(e)}, status_code=500)
 
     @mcp.custom_route("/api/desktop/control", methods=["POST"])
     async def api_desktop_control(request: Request) -> Response:
+        """Admin: pause, resume, stop or start a desktop."""
         if not _check_auth(request):
             return _auth_error()
         body = await request.json()
@@ -304,15 +316,23 @@ def register(mcp):
         if action not in ("pause", "resume", "unpause", "stop", "start"):
             return JSONResponse({"error": f"Invalid action: {action}"}, status_code=400)
         try:
-            # Map to manager methods
+            # The manager returns False when nothing happened (wrong state, unknown desktop, or
+            # Docker refused); answering ok then hid a pause that never worked.
             if action == "pause":
-                manager.pause(did)
+                done = manager.pause(did)
             elif action in ("resume", "unpause"):
-                manager.resume(did)
+                done = manager.resume(did)
             elif action == "stop":
-                manager.stop(did)
-            elif action == "start":
-                manager.start(did)
+                done = manager.stop(did)
+            else:
+                done = manager.start(did)
+            if not done:
+                info = manager._desktops.get(did)
+                if not info:
+                    return JSONResponse({"error": "Not found"}, status_code=404)
+                state = info.state.value if hasattr(info.state, "value") else str(info.state)
+                return JSONResponse({"error": f"Could not {action} desktop '{did}' (state: {state})",
+                                     "state": state}, status_code=409)
             return JSONResponse({"ok": True, "desktop_id": did, "action": action})
         except Exception as e:
             return JSONResponse({"error": str(e)}, status_code=500)
@@ -321,6 +341,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/desktop/overlay", methods=["POST"])
     async def api_desktop_overlay(request: Request) -> Response:
+        """Admin: turn the on-screen cursor, click dots and trail overlay on or off."""
         if not _check_auth(request):
             return _auth_error()
         body = await request.json()
@@ -346,6 +367,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/desktop/record", methods=["GET", "POST"])
     async def api_desktop_record(request: Request) -> Response:
+        """Admin: GET recording status (?id=); POST start or stop a screen recording."""
         if not _check_auth(request):
             return _auth_error()
 
@@ -385,12 +407,15 @@ def register(mcp):
 
     @mcp.custom_route("/api/desktop/recordings", methods=["GET"])
     async def api_desktop_recordings(request: Request) -> Response:
+        """Admin: list the MP4 recordings of a desktop (?id=)."""
         if not _check_auth(request):
             return _auth_error()
         did = request.query_params.get("id", "")
         if not did:
             return JSONResponse({"error": "Missing id"}, status_code=400)
-        rec_dir = os.path.expanduser(f"~/.screenbox/recordings/{did}")
+        if did not in manager._desktops and not _DESKTOP_ID.match(did):
+            return JSONResponse({"error": "Invalid id"}, status_code=400)
+        rec_dir = os.path.join(str(manager.config.base_dir), "desktops", did, "recordings")
         if not os.path.isdir(rec_dir):
             return JSONResponse([])
         recs = []
@@ -409,6 +434,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/desktop/screenshot", methods=["GET"])
     async def api_desktop_screenshot(request: Request) -> Response:
+        """Admin: JPEG screenshot of a desktop (?id=)."""
         if not _check_auth(request):
             return _auth_error()
         did = request.query_params.get("id", "")
@@ -432,6 +458,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/desktop/ip", methods=["GET"])
     async def api_desktop_ip(request: Request) -> Response:
+        """Admin: container IP of a desktop on its own network (?id=)."""
         if not _check_auth(request):
             return _auth_error()
         did = request.query_params.get("id", "")
@@ -472,6 +499,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/desktop/networks", methods=["GET"])
     async def api_desktop_networks(request: Request) -> Response:
+        """Admin: subnets and gateways of the desktop networks."""
         if not _check_auth(request):
             return _auth_error()
         import subprocess as _sp
@@ -507,6 +535,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/desktop/input", methods=["POST"])
     async def api_desktop_input(request: Request) -> Response:
+        """Admin: send mouse or keyboard input (mousemove, click, mousedown, mouseup, type, key, scroll)."""
         if not _check_auth(request):
             return _auth_error()
         body = await request.json()
@@ -597,6 +626,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/health", methods=["GET"])
     async def api_health(request: Request) -> Response:
+        """Public: server liveness, desktop count, and whether the desktop image exists."""
         issues = []
         # Check desktop image exists (via Docker API, works through tcp proxy)
         image = manager.config.image
@@ -623,6 +653,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/events", methods=["GET"])
     async def api_events(request: Request) -> Response:
+        """Admin: server-sent event stream of desktop changes, starting with the current list."""
         if not _check_auth(request):
             return _auth_error()
 
@@ -677,7 +708,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/agent/register", methods=["POST"])
     async def api_agent_register(request: Request) -> Response:
-        """Admin: register new agent. Returns api_key (shown once)."""
+        """Admin: register an agent; returns its api_key once."""
         if not _check_admin(request):
             return _auth_error()
         body = await request.json()
@@ -697,7 +728,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/agent/login", methods=["POST"])
     async def api_agent_login(request: Request) -> Response:
-        """Agent: authenticate with agent_id + api_key. Returns session token."""
+        """Public, rate-limited: exchange agent_id + api_key for a session token."""
         source_ip = request.client.host if request.client else ""
         if not _rate_check(source_ip):
             return JSONResponse({"error": "Too many attempts, try again later"}, status_code=429)
@@ -719,7 +750,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/agent/logout", methods=["POST"])
     async def api_agent_logout(request: Request) -> Response:
-        """Agent: end session."""
+        """Public: end a session (body: session_token)."""
         body = await request.json()
         token = body.get("session_token", "")
         registry.logout(token)
@@ -727,14 +758,14 @@ def register(mcp):
 
     @mcp.custom_route("/api/agent/list", methods=["GET"])
     async def api_agent_list(request: Request) -> Response:
-        """Admin: list all registered agents."""
+        """Admin: list registered agents."""
         if not _check_admin(request):
             return _auth_error()
         return JSONResponse(registry.list_agents())
 
     @mcp.custom_route("/api/agent/suspend", methods=["POST"])
     async def api_agent_suspend(request: Request) -> Response:
-        """Admin: suspend agent."""
+        """Admin: suspend an agent; its key and sessions stop working."""
         if not _check_admin(request):
             return _auth_error()
         body = await request.json()
@@ -745,7 +776,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/agent/activate", methods=["POST"])
     async def api_agent_activate(request: Request) -> Response:
-        """Admin: re-activate suspended agent."""
+        """Admin: re-activate a suspended agent."""
         if not _check_admin(request):
             return _auth_error()
         body = await request.json()
@@ -756,7 +787,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/agent/delete", methods=["POST"])
     async def api_agent_delete(request: Request) -> Response:
-        """Admin: delete agent and all assignments."""
+        """Admin: delete an agent and its desktop assignments."""
         if not _check_admin(request):
             return _auth_error()
         body = await request.json()
@@ -767,7 +798,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/agent/reset-key", methods=["POST"])
     async def api_agent_reset_key(request: Request) -> Response:
-        """Admin: generate new API key for agent."""
+        """Admin: issue a new api_key for an agent; the old one stops working."""
         if not _check_admin(request):
             return _auth_error()
         body = await request.json()
@@ -785,7 +816,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/sessions", methods=["GET"])
     async def api_sessions(request: Request) -> Response:
-        """Admin or dashboard: list active sessions."""
+        """Admin: list active agent sessions."""
         if not _check_admin(request):
             return _auth_error()
         return JSONResponse(registry.list_sessions())
@@ -794,7 +825,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/desktop/assign", methods=["POST"])
     async def api_desktop_assign(request: Request) -> Response:
-        """Assign desktop to agent. Agent auth (session_token) or admin."""
+        """Admin, or an agent with session_token for itself: assign a desktop to an agent."""
         body = await request.json()
         desktop_id = body.get("desktop_id", "")
         # Agent self-assign via session token
@@ -823,7 +854,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/desktop/unassign", methods=["POST"])
     async def api_desktop_unassign(request: Request) -> Response:
-        """Admin-only: release desktop assignment."""
+        """Admin: release a desktop assignment."""
         if not _check_admin(request):
             return _auth_error()
         body = await request.json()
@@ -835,14 +866,14 @@ def register(mcp):
 
     @mcp.custom_route("/api/desktop/assignments", methods=["GET"])
     async def api_desktop_assignments(request: Request) -> Response:
-        """List all desktop assignments. Admin or dashboard."""
+        """Admin: list all desktop assignments."""
         if not _check_admin(request):
             return _auth_error()
         return JSONResponse(registry.list_assignments())
 
     @mcp.custom_route("/api/desktop/my", methods=["POST"])
     async def api_desktop_my(request: Request) -> Response:
-        """Agent: list my assigned desktops."""
+        """Agent (session_token): list the desktops assigned to me."""
         body = await request.json()
         session_token = body.get("session_token", "")
         session = registry.validate_session(session_token)
@@ -864,7 +895,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/desktop/share", methods=["POST"])
     async def api_desktop_share_create(request: Request) -> Response:
-        """Create share link. Agent (session_token) or admin (Bearer)."""
+        """Admin, or an agent for its own desktop: create a view-only share link with a TTL."""
         body = await request.json()
         desktop_id = body.get("desktop_id", "").strip()
         ttl = int(body.get("ttl", 3600))
@@ -906,7 +937,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/desktop/share", methods=["DELETE"])
     async def api_desktop_share_revoke(request: Request) -> Response:
-        """Revoke share link. Agent (own) or admin (any)."""
+        """Admin (any link) or the agent that created it: revoke a share link."""
         body = await request.json()
         token = body.get("token", "").strip()
 
@@ -932,7 +963,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/desktop/shares", methods=["GET"])
     async def api_desktop_shares_list(request: Request) -> Response:
-        """Admin: list active share links."""
+        """Admin: list active share links, optionally for one desktop."""
         if not _check_admin(request):
             return _auth_error()
         desktop_id = request.query_params.get("desktop_id", "")
@@ -941,7 +972,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/desktop/shares", methods=["DELETE"])
     async def api_desktop_shares_revoke_all(request: Request) -> Response:
-        """Admin: revoke all shares (optionally for a desktop)."""
+        """Admin: revoke all share links, or all links of one desktop."""
         if not _check_admin(request):
             return _auth_error()
         body = await request.json()
@@ -954,7 +985,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/desktop/share/validate", methods=["GET"])
     async def api_desktop_share_validate(request: Request) -> Response:
-        """Public: validate share token and get desktop info for viewer."""
+        """Public: check a share token and get the shared desktop's state."""
         token = request.query_params.get("token", "")
         if not token:
             return JSONResponse({"error": "token required"}, status_code=400)
@@ -983,7 +1014,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/knowledge", methods=["GET"])
     async def api_knowledge_list(request: Request) -> Response:
-        """List all knowledge entries. ?desktop_id= for per-desktop scope."""
+        """Admin: list knowledge entries (global, or ?desktop_id= for one desktop)."""
         if not _check_auth(request):
             return _auth_error()
         store = get_store()
@@ -997,7 +1028,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/knowledge/desktops", methods=["GET"])
     async def api_knowledge_desktops(request: Request) -> Response:
-        """List desktop IDs that have their own knowledge."""
+        """Admin: desktops that have knowledge of their own."""
         if not _check_auth(request):
             return _auth_error()
         store = get_store()
@@ -1005,7 +1036,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/knowledge/importable", methods=["GET"])
     async def api_knowledge_importable(request: Request) -> Response:
-        """List all knowledge files with their load status (for import UI)."""
+        """Admin: knowledge entries for the dashboard's import list."""
         if not _check_auth(request):
             return _auth_error()
         store = get_store()
@@ -1017,7 +1048,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/knowledge/import-server", methods=["POST"])
     async def api_knowledge_import_server(request: Request) -> Response:
-        """Import a knowledge file by slug. Body: {slug, kind, mode}."""
+        """Admin: count the facts of a stored knowledge entry (dashboard import step)."""
         if not _check_auth(request):
             return _auth_error()
         body = await request.json()
@@ -1039,7 +1070,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/knowledge/upload", methods=["POST"])
     async def api_knowledge_upload(request: Request) -> Response:
-        """Upload/import a JSON knowledge file. Body: {slug, app, kind, mode, facts}."""
+        """Admin: upload facts into a knowledge entry (merge or replace)."""
         if not _check_auth(request):
             return _auth_error()
         body = await request.json()
@@ -1100,7 +1131,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/knowledge/{slug}", methods=["GET"])
     async def api_knowledge_get(request: Request) -> Response:
-        """Get full knowledge for an app/flow/site slug."""
+        """Admin: one knowledge entry with all its facts."""
         if not _check_auth(request):
             return _auth_error()
         slug = request.path_params["slug"]
@@ -1122,7 +1153,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/knowledge/{slug}/facts", methods=["POST"])
     async def api_knowledge_add_fact(request: Request) -> Response:
-        """Add a fact to a knowledge entry."""
+        """Admin: add one fact to a knowledge entry (duplicates are skipped)."""
         if not _check_auth(request):
             return _auth_error()
         slug = request.path_params["slug"]
@@ -1151,7 +1182,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/knowledge/{slug}", methods=["DELETE"])
     async def api_knowledge_delete_app(request: Request) -> Response:
-        """Delete entire knowledge entry."""
+        """Admin: delete a whole knowledge entry."""
         if not _check_auth(request):
             return _auth_error()
         slug = request.path_params["slug"]
@@ -1167,7 +1198,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/knowledge/{slug}/facts/{index}", methods=["DELETE"])
     async def api_knowledge_delete_fact(request: Request) -> Response:
-        """Delete a single fact by index."""
+        """Admin: delete one fact by its index."""
         if not _check_auth(request):
             return _auth_error()
         slug = request.path_params["slug"]
@@ -1190,7 +1221,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/knowledge/compile", methods=["POST"])
     async def api_knowledge_compile(request: Request) -> Response:
-        """Compile session logs into candidate knowledge facts via LLM."""
+        """Admin: turn a desktop's session log into candidate facts with the configured LLM."""
         if not _check_auth(request):
             return _auth_error()
         body = await request.json()
@@ -1238,7 +1269,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/knowledge/merge", methods=["POST"])
     async def api_knowledge_merge(request: Request) -> Response:
-        """Preview or apply merge of compiled facts into existing knowledge."""
+        """Admin: preview or apply merging candidate facts into a knowledge entry."""
         if not _check_auth(request):
             return _auth_error()
         body = await request.json()
@@ -1261,7 +1292,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/logs/{desktop_id}/recent", methods=["GET"])
     async def api_logs_recent(request: Request) -> Response:
-        """Get recent log entries for a desktop."""
+        """Admin: recent action-log entries of a desktop (?limit=, ?after=)."""
         if not _check_auth(request):
             return _auth_error()
         desktop_id = request.path_params["desktop_id"]
@@ -1302,7 +1333,7 @@ def register(mcp):
 
     @mcp.custom_route("/api/logs/{desktop_id}/download", methods=["GET"])
     async def api_logs_download(request: Request) -> Response:
-        """Download logs as JSONL attachment."""
+        """Admin: the action log of a desktop as a JSONL file."""
         if not _check_auth(request):
             return _auth_error()
         desktop_id = request.path_params["desktop_id"]

@@ -18,7 +18,7 @@ services:
     profiles: ["build"]
 
   screenbox-socket-proxy:
-    image: ghcr.io/dklymentiev/screenbox-docker-proxy:${SCREENBOX_VERSION:-0.17.2}
+    image: ghcr.io/dklymentiev/screenbox-docker-proxy:${SCREENBOX_VERSION:-0.17.3}
     build:
       context: docker
       dockerfile: proxy/Dockerfile
@@ -38,7 +38,7 @@ services:
   screenbox-mcp:
     depends_on:
       - screenbox-socket-proxy
-    image: ghcr.io/dklymentiev/screenbox-mcp:${SCREENBOX_VERSION:-0.17.2}
+    image: ghcr.io/dklymentiev/screenbox-mcp:${SCREENBOX_VERSION:-0.17.3}
     build:
       context: .
       dockerfile: docker/mcp/Dockerfile
@@ -64,6 +64,9 @@ services:
       - SCREENBOX_LLM_ENDPOINT=${SCREENBOX_LLM_ENDPOINT:-}
       - SCREENBOX_LLM_MODEL=${SCREENBOX_LLM_MODEL:-}
       - SCREENBOX_LLM_KEY=${SCREENBOX_LLM_KEY:-}
+      # Address of the dashboard as users reach it, for share links made over the HTTP API
+      # (e.g. https://screens.example.com). Unset: the link uses the host the API was called on.
+      - SCREENBOX_SHARE_BASE_URL=${SCREENBOX_SHARE_BASE_URL:-}
       # Joined to every desktop network next to this server (it reaches the desktops VNC).
       - SCREENBOX_DASHBOARD_CONTAINER=screenbox-dashboard
     networks:
@@ -80,7 +83,7 @@ services:
     container_name: screenbox-dashboard
     depends_on:
       - screenbox-mcp
-    image: ghcr.io/dklymentiev/screenbox-dashboard:${SCREENBOX_VERSION:-0.17.2}
+    image: ghcr.io/dklymentiev/screenbox-dashboard:${SCREENBOX_VERSION:-0.17.3}
     build:
       context: dashboard
       dockerfile: Dockerfile

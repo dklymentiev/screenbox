@@ -66,6 +66,7 @@ claude mcp add screenbox --transport http --header "Authorization: Bearer <your-
 ```
 
 More clients and transports: [docs/mcp-compatibility.md](docs/mcp-compatibility.md).
+Scripts and your own tools can drive desktops over plain HTTP too: [docs/http-api.md](docs/http-api.md).
 
 Then tell your agent:
 
@@ -75,8 +76,8 @@ Then tell your agent:
 
 ```bash
 pip install screenbox-mcp
-docker pull ghcr.io/dklymentiev/screenbox-desktop:0.17.2
-docker tag ghcr.io/dklymentiev/screenbox-desktop:0.17.2 screenbox:latest
+docker pull ghcr.io/dklymentiev/screenbox-desktop:0.17.3
+docker tag ghcr.io/dklymentiev/screenbox-desktop:0.17.3 screenbox:latest
 ```
 
 ```json
@@ -551,4 +552,5 @@ Copyright (C) 2026 Dmytro Klymentiev. Licensed under AGPL-3.0 -- see [LICENSE](L
 ## Links
 
 - Website: [screenbox.dev](https://screenbox.dev)
+- HTTP API: [docs/http-api.md](docs/http-api.md) -- every route with who may call it, request, response and errors
 - Glama listing: [glama.ai/mcp/servers/dklymentiev/screenbox](https://glama.ai/mcp/servers/dklymentiev/screenbox) -- browse the tools, see the quality score, try the server in the MCP Inspector

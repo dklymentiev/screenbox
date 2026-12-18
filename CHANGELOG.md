@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.17.3 -- HTTP API documented, API fixes
+
+- **HTTP API documentation:** [docs/http-api.md](docs/http-api.md) covers all 47 routes: who may call each (admin token, agent session, anyone), request fields, real responses and errors. Every example was run against a fresh compose install.
+- **The generated reference lists every route.** `docs/reference.md` showed 33 of 47 routes, some with the description of the route after them. `scripts/gen-docs.py` now reads the routes from the code, and every handler has its own one-line description.
+- **Pause and resume work in the compose setup.** The Docker socket proxy refused `pause` and `unpause`, and `/api/desktop/control` still answered ok. The proxy now allows them for desktops, and `control` answers 409 with the desktop's state when an action did not happen.
+- **`delete-data` removes the home volume in the compose setup.** The proxy refused the volume removal, so the browser profile stayed on disk. The proxy may now remove desktop home volumes (`screenbox-<id>-home`) and no other volume; a failed removal is logged. A `delete-data` refused by the destroy guard answers 409, not 500.
+- **`/api/desktop/recordings` lists the recordings.** It looked in `~/.screenbox/recordings`, where nothing is written, and always answered `[]`.
+- **`SCREENBOX_SHARE_BASE_URL` reaches the server in compose,** so share links made over the HTTP API can point at the dashboard.
+
 ## 0.17.2 -- Starts without Docker
 
 - The MCP server starts and lists its tools when Docker is missing or not running. The Docker error (not installed, not running, permission denied) now comes back from the first desktop create, and create works as soon as Docker does. Catalogs that check a server by starting it in a sandbox without Docker (Glama) could not list Screenbox before.

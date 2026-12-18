@@ -443,3 +443,51 @@ def test_proxy_refuses_keys_repeated_in_another_case(raw):
 def test_proxy_exec_refuses_repeated_keys():
     raw = b'{"Cmd":["sh"],"Privileged":false,"privileged":true}'
     assert not _proxy().check_request("POST", "/v1.52/containers/screenbox-w/exec", raw)[0]
+
+
+# -- Desktop control, recordings and delete-data answer what really happened (0.17.3) ---------
+
+def test_proxy_allows_pause_of_desktops_only():
+    p = _proxy()
+    assert p.check_request("POST", "/v1.52/containers/screenbox-work-1/pause", None)[0]
+    assert p.check_request("POST", "/v1.52/containers/screenbox-work-1/unpause", None)[0]
+    assert not p.check_request("POST", "/v1.52/containers/postgres/pause", None)[0]
+
+
+def test_control_reports_an_action_that_did_not_happen(api):
+    from screenbox import globals as g
+    g.manager.pause.return_value = False
+    status, body = _post(api, "/api/desktop/control", {"id": "work-1", "action": "pause"})
+    assert status == 409 and "Could not pause" in body["error"] and body["state"] == "running"
+    g.manager.pause.return_value = True
+    status, body = _post(api, "/api/desktop/control", {"id": "work-1", "action": "pause"})
+    assert status == 200 and body["ok"]
+
+
+def test_recordings_are_listed_from_the_desktops_data_folder(api, tmp_path):
+    from screenbox import globals as g
+    g.manager.config.base_dir = tmp_path
+    rec = tmp_path / "desktops" / "work-1" / "recordings"
+    rec.mkdir(parents=True)
+    (rec / "2026-12-18_10-00-00.mp4").write_bytes(b"x" * 10)
+    req = _Req(None); req.query_params = {"id": "work-1"}
+    resp = asyncio.run(api[("/api/desktop/recordings", "GET")](req))
+    assert [r["file"] for r in json.loads(resp.body)] == ["2026-12-18_10-00-00.mp4"]
+    req.query_params = {"id": "../../etc"}
+    assert asyncio.run(api[("/api/desktop/recordings", "GET")](req)).status_code == 400
+
+
+def test_delete_data_refused_is_a_conflict(api):
+    from screenbox import globals as g
+    from screenbox.manager import DestroyRefused
+    g.manager.delete_data.side_effect = DestroyRefused("at most 2 destroys per minute")
+    status, body = _post(api, "/api/desktop/delete-data", {"id": "work-1"})
+    assert status == 409 and body["deleted"] is False
+
+
+def test_proxy_lets_delete_data_remove_only_desktop_home_volumes():
+    p = _proxy()
+    assert p.check_request("DELETE", "/v1.52/volumes/screenbox-work-1-home", None)[0]
+    assert p.check_request("DELETE", "/v1.52/volumes/screenbox-work-1-home?force=1", None)[0]
+    assert not p.check_request("DELETE", "/v1.52/volumes/screenbox_screenbox-data", None)[0]
+    assert not p.check_request("DELETE", "/v1.52/volumes/postgres-data", None)[0]

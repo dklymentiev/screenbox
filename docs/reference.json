@@ -1,18 +1,18 @@
 {
-  "_generated": "2026-12-11T22:55:28.755839",
+  "_generated": "2026-12-18T13:08:37.725327",
   "_generator": "scripts/gen-docs.py",
   "package": {
     "name": "screenbox-mcp",
-    "version": "0.17.0"
+    "version": "0.17.3"
   },
   "stats": {
     "files": 50,
-    "lines": 13264,
-    "classes": 29,
-    "functions": 54,
+    "lines": 13775,
+    "classes": 30,
+    "functions": 57,
     "tools": 19,
-    "api_endpoints": 33,
-    "config_vars": 18
+    "api_endpoints": 47,
+    "config_vars": 20
   },
   "architecture": {
     "layers": {
@@ -31,7 +31,7 @@
           "src/screenbox/session_gc.py",
           "src/screenbox/vision.py"
         ],
-        "total_lines": 1885,
+        "total_lines": 1969,
         "classes": [
           {
             "name": "AccessGuard",
@@ -124,17 +124,17 @@
             "methods": [
               {
                 "name": "log",
-                "line": 75,
+                "line": 98,
                 "doc": "Write one structured action entry."
               },
               {
                 "name": "read_recent",
-                "line": 124,
+                "line": 150,
                 "doc": "Read last N action entries from the flat log file."
               },
               {
                 "name": "close",
-                "line": 148,
+                "line": 174,
                 "doc": "Mark session as ended in the index."
               }
             ]
@@ -181,43 +181,53 @@
         ],
         "functions": [
           {
+            "name": "authorize_desktop",
+            "line": 153,
+            "doc": "Raise ValueError unless the caller may use this desktop."
+          },
+          {
             "name": "get_logger",
-            "line": 88,
+            "line": 92,
             "doc": "Get or create an ActionLogger for a desktop session."
           },
           {
             "name": "check_intent",
-            "line": 100,
+            "line": 104,
             "doc": "Check if intent is provided when require_intent is enabled."
           },
           {
             "name": "log_action",
-            "line": 119,
+            "line": 123,
             "doc": "Log a tool invocation to the desktop's action log."
           },
           {
             "name": "format_recent_actions",
-            "line": 140,
+            "line": 144,
             "doc": "Format last N actions as a compact [RECENT ACTIONS] block for injection."
           },
           {
             "name": "get_desktop",
-            "line": 173,
+            "line": 177,
             "doc": "Get Desktop interaction object, validating ID and state."
           },
           {
+            "name": "authorize_desktop",
+            "line": 234,
+            "doc": "The access check every desktop tool runs first (see tools.register_all)."
+          },
+          {
             "name": "compile_from_log",
-            "line": 181,
+            "line": 186,
             "doc": "Compile action log entries into candidate knowledge facts via LLM."
           },
           {
             "name": "preview_merge",
-            "line": 244,
+            "line": 249,
             "doc": "Compare candidate facts vs existing knowledge. Pure code, no LLM."
           },
           {
             "name": "apply_merge",
-            "line": 297,
+            "line": 302,
             "doc": "Apply merged facts to KnowledgeStore."
           },
           {
@@ -232,42 +242,42 @@
           },
           {
             "name": "log_lifecycle",
-            "line": 204,
+            "line": 231,
             "doc": "Log lifecycle event (create/destroy/pause/resume) to events.jsonl."
           },
           {
             "name": "get_current_agent",
-            "line": 37,
+            "line": 38,
             "doc": "Get agent_id for current request, or None if unauthenticated."
           },
           {
             "name": "get_current_role",
-            "line": 46,
+            "line": 47,
             "doc": "Get role for current request: 'admin', 'agent', or 'anonymous'."
           },
           {
             "name": "is_admin",
-            "line": 51,
+            "line": 52,
             "doc": "Check if current request has admin privileges."
           },
           {
             "name": "get_current_ip",
-            "line": 56,
+            "line": 57,
             "doc": "Get source IP for current request."
           },
           {
             "name": "set_identity",
-            "line": 61,
+            "line": 62,
             "doc": "Set identity for current request context."
           },
           {
             "name": "clear_identity",
-            "line": 69,
+            "line": 70,
             "doc": "Clear identity after request."
           },
           {
             "name": "resolve_api_key",
-            "line": 76,
+            "line": 77,
             "doc": "Resolve API key to (agent_id, role)."
           },
           {
@@ -302,7 +312,7 @@
           "src/screenbox/auth.py",
           "src/screenbox/auth_middleware.py"
         ],
-        "total_lines": 219,
+        "total_lines": 274,
         "classes": [
           {
             "name": "AuthError",
@@ -338,13 +348,25 @@
             ]
           },
           {
+            "name": "RedactTokens",
+            "line": 32,
+            "doc": "Access logs keep the path, never a key passed as ?token= (the README's MCP URL form).",
+            "methods": [
+              {
+                "name": "filter",
+                "line": 36,
+                "doc": ""
+              }
+            ]
+          },
+          {
             "name": "AgentAuthMiddleware",
-            "line": 18,
+            "line": 50,
             "doc": "Extract X-API-Key from request, resolve to agent identity.",
             "methods": [
               {
                 "name": "dispatch",
-                "line": 25,
+                "line": 57,
                 "doc": ""
               }
             ]
@@ -749,7 +771,7 @@
           "src/screenbox/desktop/input.py",
           "src/screenbox/desktop/ocr.py"
         ],
-        "total_lines": 2703,
+        "total_lines": 2712,
         "classes": [
           {
             "name": "Desktop",
@@ -1005,17 +1027,17 @@
             "methods": [
               {
                 "name": "send_command",
-                "line": 171,
+                "line": 178,
                 "doc": "Send command to extension and wait for response."
               },
               {
                 "name": "close",
-                "line": 204,
+                "line": 211,
                 "doc": ""
               },
               {
                 "name": "connected",
-                "line": 236,
+                "line": 243,
                 "doc": ""
               }
             ]
@@ -1301,12 +1323,12 @@
         "files": [
           "src/screenbox/http_api.py"
         ],
-        "total_lines": 1291,
+        "total_lines": 1374,
         "classes": [],
         "functions": [
           {
             "name": "register",
-            "line": 109,
+            "line": 113,
             "doc": "Register all HTTP API routes on the FastMCP server."
           }
         ]
@@ -1315,7 +1337,7 @@
         "files": [
           "src/screenbox/knowledge.py"
         ],
-        "total_lines": 583,
+        "total_lines": 593,
         "classes": [
           {
             "name": "DesktopInfo",
@@ -1341,47 +1363,47 @@
             "methods": [
               {
                 "name": "list_all",
-                "line": 326,
+                "line": 336,
                 "doc": "List knowledge entries. With desktop_id: only desktop-specific entries."
               },
               {
                 "name": "list_desktops",
-                "line": 333,
+                "line": 343,
                 "doc": "List desktop IDs that have their own knowledge."
               },
               {
                 "name": "add_fact",
-                "line": 392,
+                "line": 402,
                 "doc": "Add a knowledge fact. Returns the new fact."
               },
               {
                 "name": "search",
-                "line": 419,
+                "line": 429,
                 "doc": "Search facts by trigger word overlap. Returns most relevant facts."
               },
               {
                 "name": "search_flows",
-                "line": 444,
+                "line": 454,
                 "doc": "Find matching flows by trigger overlap."
               },
               {
                 "name": "get_outline",
-                "line": 471,
+                "line": 481,
                 "doc": "Get compact outline of all knowledge for an entry."
               },
               {
                 "name": "get_desktop_info",
-                "line": 489,
+                "line": 499,
                 "doc": "Get cached system info for a desktop."
               },
               {
                 "name": "get_hints_for_window",
-                "line": 493,
+                "line": 503,
                 "doc": "Build knowledge hints: app knowledge + matching flows + resolved references."
               },
               {
                 "name": "get_active_app",
-                "line": 566,
+                "line": 576,
                 "doc": "Get last detected app slug for a desktop."
               }
             ]
@@ -1395,7 +1417,7 @@
           },
           {
             "name": "get_store",
-            "line": 575,
+            "line": 585,
             "doc": "Get or create the global KnowledgeStore."
           }
         ]
@@ -1404,7 +1426,7 @@
         "files": [
           "src/screenbox/manager.py"
         ],
-        "total_lines": 1519,
+        "total_lines": 1671,
         "classes": [
           {
             "name": "DestroyRefused",
@@ -1414,174 +1436,174 @@
           },
           {
             "name": "DesktopState",
-            "line": 83,
+            "line": 100,
             "doc": "",
             "methods": []
           },
           {
             "name": "DesktopInfo",
-            "line": 99,
+            "line": 116,
             "doc": "",
             "methods": []
           },
           {
             "name": "DesktopManager",
-            "line": 119,
+            "line": 139,
             "doc": "Manages Docker containers as virtual desktops.",
             "methods": [
               {
                 "name": "list_desktops",
-                "line": 414,
+                "line": 547,
                 "doc": "List all desktops with their state."
               },
               {
                 "name": "create",
-                "line": 429,
+                "line": 562,
                 "doc": "Create and start a new desktop container."
               },
               {
                 "name": "destroy",
-                "line": 627,
+                "line": 792,
                 "doc": "Stop and remove a desktop container. Data is kept (state -> saved)."
               },
               {
                 "name": "delete_data",
-                "line": 644,
+                "line": 809,
                 "doc": "Delete all saved data for a desktop (home volume + dossier)."
               },
               {
                 "name": "pause",
-                "line": 711,
+                "line": 889,
                 "doc": "Pause (freeze) a running desktop. Auto-saves snapshot first."
               },
               {
                 "name": "resume",
-                "line": 730,
+                "line": 908,
                 "doc": "Resume (unfreeze) a paused desktop."
               },
               {
                 "name": "stop",
-                "line": 758,
+                "line": 936,
                 "doc": "Stop a running desktop container."
               },
               {
                 "name": "start",
-                "line": 775,
+                "line": 953,
                 "doc": "Start a stopped desktop container."
               },
               {
                 "name": "snapshot",
-                "line": 792,
+                "line": 970,
                 "doc": "Save /home/screenbox from container as tar.gz snapshot."
               },
               {
                 "name": "restore",
-                "line": 887,
+                "line": 1067,
                 "doc": "Restore /home/screenbox from a snapshot into a running container."
               },
               {
                 "name": "list_snapshots",
-                "line": 950,
+                "line": 1131,
                 "doc": "List available snapshots for a desktop."
               },
               {
                 "name": "file_upload",
-                "line": 1020,
-                "doc": "Upload file into container via docker cp."
+                "line": 1201,
+                "doc": "Upload a file into the desktop, as the desktop user (like shell commands)."
               },
               {
                 "name": "file_download",
-                "line": 1067,
+                "line": 1216,
                 "doc": "Download file from container via docker cp."
               },
               {
                 "name": "file_ls",
-                "line": 1086,
+                "line": 1235,
                 "doc": "List files in container."
               },
               {
                 "name": "file_upload_tar",
-                "line": 1105,
-                "doc": "Upload and extract a tar.gz archive into container."
+                "line": 1254,
+                "doc": "Upload a tar.gz archive and extract it, as the desktop user."
               },
               {
                 "name": "disk_usage",
-                "line": 1140,
+                "line": 1285,
                 "doc": "Get disk usage of key directories inside container."
               },
               {
                 "name": "snapshot_clone",
-                "line": 1170,
+                "line": 1315,
                 "doc": "Clone a snapshot from one desktop to another."
               },
               {
                 "name": "get_memory_info",
-                "line": 1195,
+                "line": 1342,
                 "doc": "Read cgroup memory usage for a desktop container."
               },
               {
                 "name": "get",
-                "line": 1232,
+                "line": 1379,
                 "doc": "Get desktop info, refreshing state from Docker if stale."
               },
               {
                 "name": "touch",
-                "line": 1254,
+                "line": 1401,
                 "doc": "Update last_tool_call timestamp."
               },
               {
                 "name": "exec",
-                "line": 1260,
+                "line": 1407,
                 "doc": "Execute command inside a desktop container."
               },
               {
                 "name": "wait_ready",
-                "line": 1272,
+                "line": 1419,
                 "doc": "Wait for desktop core services: X display + ws-bridge."
               },
               {
                 "name": "lease_ttl",
-                "line": 1306,
+                "line": 1453,
                 "doc": "Lease TTL in seconds. 0 = no expiry."
               },
               {
                 "name": "acquire",
-                "line": 1310,
+                "line": 1457,
                 "doc": "Acquire exclusive lock on a desktop for an agent."
               },
               {
                 "name": "release",
-                "line": 1337,
+                "line": 1484,
                 "doc": "Release agent lock on a desktop."
               },
               {
                 "name": "heartbeat",
-                "line": 1354,
+                "line": 1501,
                 "doc": "Refresh agent lock timestamp (keep-alive)."
               },
               {
                 "name": "validate_session",
-                "line": 1362,
+                "line": 1509,
                 "doc": "Validate agent access and optionally session token."
               },
               {
                 "name": "smart_acquire",
-                "line": 1382,
+                "line": 1529,
                 "doc": "Smart acquire: reuse existing, pick idle, or fail with guidance."
               },
               {
                 "name": "delete_snapshots",
-                "line": 1431,
+                "line": 1583,
                 "doc": "Delete all snapshots for a desktop."
               },
               {
                 "name": "check_idle_desktops",
-                "line": 1442,
+                "line": 1594,
                 "doc": "Pause idle desktops and auto-release expired leases. Returns list of paused IDs."
               },
               {
                 "name": "start_idle_checker",
-                "line": 1505,
+                "line": 1657,
                 "doc": "Start background thread to check for idle desktops."
               }
             ]
@@ -1592,6 +1614,11 @@
             "name": "upload_by_exec",
             "line": 47,
             "doc": "Write a file into a container with plain `docker exec` and arguments only."
+          },
+          {
+            "name": "desktop_network",
+            "line": 83,
+            "doc": "The Docker network that holds one desktop, the MCP server and the dashboard."
           }
         ]
       },
@@ -1750,12 +1777,12 @@
         "files": [
           "src/screenbox/server.py"
         ],
-        "total_lines": 196,
+        "total_lines": 201,
         "classes": [],
         "functions": [
           {
             "name": "main",
-            "line": 162,
+            "line": 165,
             "doc": ""
           }
         ]
@@ -1778,7 +1805,7 @@
           "src/screenbox/tools/watch.py",
           "src/screenbox/tools/window.py"
         ],
-        "total_lines": 3040,
+        "total_lines": 3153,
         "classes": [],
         "functions": [
           {
@@ -1848,7 +1875,7 @@
           },
           {
             "name": "register",
-            "line": 21,
+            "line": 22,
             "doc": ""
           },
           {
@@ -1946,8 +1973,14 @@
             ]
           }
         ],
-        "functions": [],
-        "lines": 145
+        "functions": [
+          {
+            "name": "authorize_desktop",
+            "line": 153,
+            "doc": "Raise ValueError unless the caller may use this desktop."
+          }
+        ],
+        "lines": 180
       },
       "src/screenbox/auth.py": {
         "layer": "auth",
@@ -1995,20 +2028,32 @@
         "imports": [],
         "classes": [
           {
+            "name": "RedactTokens",
+            "line": 32,
+            "doc": "Access logs keep the path, never a key passed as ?token= (the README's MCP URL form).",
+            "methods": [
+              {
+                "name": "filter",
+                "line": 36,
+                "doc": ""
+              }
+            ]
+          },
+          {
             "name": "AgentAuthMiddleware",
-            "line": 18,
+            "line": 50,
             "doc": "Extract X-API-Key from request, resolve to agent identity.",
             "methods": [
               {
                 "name": "dispatch",
-                "line": 25,
+                "line": 57,
                 "doc": ""
               }
             ]
           }
         ],
         "functions": [],
-        "lines": 48
+        "lines": 103
       },
       "src/screenbox/beta/__init__.py": {
         "layer": "beta",
@@ -2716,17 +2761,17 @@
             "methods": [
               {
                 "name": "send_command",
-                "line": 171,
+                "line": 178,
                 "doc": "Send command to extension and wait for response."
               },
               {
                 "name": "close",
-                "line": 204,
+                "line": 211,
                 "doc": ""
               },
               {
                 "name": "connected",
-                "line": 236,
+                "line": 243,
                 "doc": ""
               }
             ]
@@ -2744,7 +2789,7 @@
             "doc": "The result of an Operator reply, with the page signals the reply carries next to it:"
           }
         ],
-        "lines": 238
+        "lines": 245
       },
       "src/screenbox/desktop/find.py": {
         "layer": "desktop",
@@ -3039,7 +3084,7 @@
           }
         ],
         "functions": [],
-        "lines": 541
+        "lines": 543
       },
       "src/screenbox/events.py": {
         "layer": "core",
@@ -3083,31 +3128,36 @@
         "functions": [
           {
             "name": "get_logger",
-            "line": 88,
+            "line": 92,
             "doc": "Get or create an ActionLogger for a desktop session."
           },
           {
             "name": "check_intent",
-            "line": 100,
+            "line": 104,
             "doc": "Check if intent is provided when require_intent is enabled."
           },
           {
             "name": "log_action",
-            "line": 119,
+            "line": 123,
             "doc": "Log a tool invocation to the desktop's action log."
           },
           {
             "name": "format_recent_actions",
-            "line": 140,
+            "line": 144,
             "doc": "Format last N actions as a compact [RECENT ACTIONS] block for injection."
           },
           {
             "name": "get_desktop",
-            "line": 173,
+            "line": 177,
             "doc": "Get Desktop interaction object, validating ID and state."
+          },
+          {
+            "name": "authorize_desktop",
+            "line": 234,
+            "doc": "The access check every desktop tool runs first (see tools.register_all)."
           }
         ],
-        "lines": 282
+        "lines": 298
       },
       "src/screenbox/http_api.py": {
         "layer": "api",
@@ -3116,11 +3166,11 @@
         "functions": [
           {
             "name": "register",
-            "line": 109,
+            "line": 113,
             "doc": "Register all HTTP API routes on the FastMCP server."
           }
         ],
-        "lines": 1291
+        "lines": 1374
       },
       "src/screenbox/knowledge.py": {
         "layer": "knowledge",
@@ -3150,47 +3200,47 @@
             "methods": [
               {
                 "name": "list_all",
-                "line": 326,
+                "line": 336,
                 "doc": "List knowledge entries. With desktop_id: only desktop-specific entries."
               },
               {
                 "name": "list_desktops",
-                "line": 333,
+                "line": 343,
                 "doc": "List desktop IDs that have their own knowledge."
               },
               {
                 "name": "add_fact",
-                "line": 392,
+                "line": 402,
                 "doc": "Add a knowledge fact. Returns the new fact."
               },
               {
                 "name": "search",
-                "line": 419,
+                "line": 429,
                 "doc": "Search facts by trigger word overlap. Returns most relevant facts."
               },
               {
                 "name": "search_flows",
-                "line": 444,
+                "line": 454,
                 "doc": "Find matching flows by trigger overlap."
               },
               {
                 "name": "get_outline",
-                "line": 471,
+                "line": 481,
                 "doc": "Get compact outline of all knowledge for an entry."
               },
               {
                 "name": "get_desktop_info",
-                "line": 489,
+                "line": 499,
                 "doc": "Get cached system info for a desktop."
               },
               {
                 "name": "get_hints_for_window",
-                "line": 493,
+                "line": 503,
                 "doc": "Build knowledge hints: app knowledge + matching flows + resolved references."
               },
               {
                 "name": "get_active_app",
-                "line": 566,
+                "line": 576,
                 "doc": "Get last detected app slug for a desktop."
               }
             ]
@@ -3204,11 +3254,11 @@
           },
           {
             "name": "get_store",
-            "line": 575,
+            "line": 585,
             "doc": "Get or create the global KnowledgeStore."
           }
         ],
-        "lines": 583
+        "lines": 593
       },
       "src/screenbox/knowledge_compiler.py": {
         "layer": "core",
@@ -3217,21 +3267,21 @@
         "functions": [
           {
             "name": "compile_from_log",
-            "line": 181,
+            "line": 186,
             "doc": "Compile action log entries into candidate knowledge facts via LLM."
           },
           {
             "name": "preview_merge",
-            "line": 244,
+            "line": 249,
             "doc": "Compare candidate facts vs existing knowledge. Pure code, no LLM."
           },
           {
             "name": "apply_merge",
-            "line": 297,
+            "line": 302,
             "doc": "Apply merged facts to KnowledgeStore."
           }
         ],
-        "lines": 358
+        "lines": 363
       },
       "src/screenbox/llm_client.py": {
         "layer": "core",
@@ -3262,17 +3312,17 @@
             "methods": [
               {
                 "name": "log",
-                "line": 75,
+                "line": 98,
                 "doc": "Write one structured action entry."
               },
               {
                 "name": "read_recent",
-                "line": 124,
+                "line": 150,
                 "doc": "Read last N action entries from the flat log file."
               },
               {
                 "name": "close",
-                "line": 148,
+                "line": 174,
                 "doc": "Mark session as ended in the index."
               }
             ]
@@ -3281,11 +3331,11 @@
         "functions": [
           {
             "name": "log_lifecycle",
-            "line": 204,
+            "line": 231,
             "doc": "Log lifecycle event (create/destroy/pause/resume) to events.jsonl."
           }
         ],
-        "lines": 235
+        "lines": 262
       },
       "src/screenbox/manager.py": {
         "layer": "manager",
@@ -3299,174 +3349,174 @@
           },
           {
             "name": "DesktopState",
-            "line": 83,
+            "line": 100,
             "doc": "",
             "methods": []
           },
           {
             "name": "DesktopInfo",
-            "line": 99,
+            "line": 116,
             "doc": "",
             "methods": []
           },
           {
             "name": "DesktopManager",
-            "line": 119,
+            "line": 139,
             "doc": "Manages Docker containers as virtual desktops.",
             "methods": [
               {
                 "name": "list_desktops",
-                "line": 414,
+                "line": 547,
                 "doc": "List all desktops with their state."
               },
               {
                 "name": "create",
-                "line": 429,
+                "line": 562,
                 "doc": "Create and start a new desktop container."
               },
               {
                 "name": "destroy",
-                "line": 627,
+                "line": 792,
                 "doc": "Stop and remove a desktop container. Data is kept (state -> saved)."
               },
               {
                 "name": "delete_data",
-                "line": 644,
+                "line": 809,
                 "doc": "Delete all saved data for a desktop (home volume + dossier)."
               },
               {
                 "name": "pause",
-                "line": 711,
+                "line": 889,
                 "doc": "Pause (freeze) a running desktop. Auto-saves snapshot first."
               },
               {
                 "name": "resume",
-                "line": 730,
+                "line": 908,
                 "doc": "Resume (unfreeze) a paused desktop."
               },
               {
                 "name": "stop",
-                "line": 758,
+                "line": 936,
                 "doc": "Stop a running desktop container."
               },
               {
                 "name": "start",
-                "line": 775,
+                "line": 953,
                 "doc": "Start a stopped desktop container."
               },
               {
                 "name": "snapshot",
-                "line": 792,
+                "line": 970,
                 "doc": "Save /home/screenbox from container as tar.gz snapshot."
               },
               {
                 "name": "restore",
-                "line": 887,
+                "line": 1067,
                 "doc": "Restore /home/screenbox from a snapshot into a running container."
               },
               {
                 "name": "list_snapshots",
-                "line": 950,
+                "line": 1131,
                 "doc": "List available snapshots for a desktop."
               },
               {
                 "name": "file_upload",
-                "line": 1020,
-                "doc": "Upload file into container via docker cp."
+                "line": 1201,
+                "doc": "Upload a file into the desktop, as the desktop user (like shell commands)."
               },
               {
                 "name": "file_download",
-                "line": 1067,
+                "line": 1216,
                 "doc": "Download file from container via docker cp."
               },
               {
                 "name": "file_ls",
-                "line": 1086,
+                "line": 1235,
                 "doc": "List files in container."
               },
               {
                 "name": "file_upload_tar",
-                "line": 1105,
-                "doc": "Upload and extract a tar.gz archive into container."
+                "line": 1254,
+                "doc": "Upload a tar.gz archive and extract it, as the desktop user."
               },
               {
                 "name": "disk_usage",
-                "line": 1140,
+                "line": 1285,
                 "doc": "Get disk usage of key directories inside container."
               },
               {
                 "name": "snapshot_clone",
-                "line": 1170,
+                "line": 1315,
                 "doc": "Clone a snapshot from one desktop to another."
               },
               {
                 "name": "get_memory_info",
-                "line": 1195,
+                "line": 1342,
                 "doc": "Read cgroup memory usage for a desktop container."
               },
               {
                 "name": "get",
-                "line": 1232,
+                "line": 1379,
                 "doc": "Get desktop info, refreshing state from Docker if stale."
               },
               {
                 "name": "touch",
-                "line": 1254,
+                "line": 1401,
                 "doc": "Update last_tool_call timestamp."
               },
               {
                 "name": "exec",
-                "line": 1260,
+                "line": 1407,
                 "doc": "Execute command inside a desktop container."
               },
               {
                 "name": "wait_ready",
-                "line": 1272,
+                "line": 1419,
                 "doc": "Wait for desktop core services: X display + ws-bridge."
               },
               {
                 "name": "lease_ttl",
-                "line": 1306,
+                "line": 1453,
                 "doc": "Lease TTL in seconds. 0 = no expiry."
               },
               {
                 "name": "acquire",
-                "line": 1310,
+                "line": 1457,
                 "doc": "Acquire exclusive lock on a desktop for an agent."
               },
               {
                 "name": "release",
-                "line": 1337,
+                "line": 1484,
                 "doc": "Release agent lock on a desktop."
               },
               {
                 "name": "heartbeat",
-                "line": 1354,
+                "line": 1501,
                 "doc": "Refresh agent lock timestamp (keep-alive)."
               },
               {
                 "name": "validate_session",
-                "line": 1362,
+                "line": 1509,
                 "doc": "Validate agent access and optionally session token."
               },
               {
                 "name": "smart_acquire",
-                "line": 1382,
+                "line": 1529,
                 "doc": "Smart acquire: reuse existing, pick idle, or fail with guidance."
               },
               {
                 "name": "delete_snapshots",
-                "line": 1431,
+                "line": 1583,
                 "doc": "Delete all snapshots for a desktop."
               },
               {
                 "name": "check_idle_desktops",
-                "line": 1442,
+                "line": 1594,
                 "doc": "Pause idle desktops and auto-release expired leases. Returns list of paused IDs."
               },
               {
                 "name": "start_idle_checker",
-                "line": 1505,
+                "line": 1657,
                 "doc": "Start background thread to check for idle desktops."
               }
             ]
@@ -3477,9 +3527,14 @@
             "name": "upload_by_exec",
             "line": 47,
             "doc": "Write a file into a container with plain `docker exec` and arguments only."
+          },
+          {
+            "name": "desktop_network",
+            "line": 83,
+            "doc": "The Docker network that holds one desktop, the MCP server and the dashboard."
           }
         ],
-        "lines": 1519
+        "lines": 1671
       },
       "src/screenbox/registry.py": {
         "layer": "registry",
@@ -3638,41 +3693,41 @@
         "functions": [
           {
             "name": "get_current_agent",
-            "line": 37,
+            "line": 38,
             "doc": "Get agent_id for current request, or None if unauthenticated."
           },
           {
             "name": "get_current_role",
-            "line": 46,
+            "line": 47,
             "doc": "Get role for current request: 'admin', 'agent', or 'anonymous'."
           },
           {
             "name": "is_admin",
-            "line": 51,
+            "line": 52,
             "doc": "Check if current request has admin privileges."
           },
           {
             "name": "get_current_ip",
-            "line": 56,
+            "line": 57,
             "doc": "Get source IP for current request."
           },
           {
             "name": "set_identity",
-            "line": 61,
+            "line": 62,
             "doc": "Set identity for current request context."
           },
           {
             "name": "clear_identity",
-            "line": 69,
+            "line": 70,
             "doc": "Clear identity after request."
           },
           {
             "name": "resolve_api_key",
-            "line": 76,
+            "line": 77,
             "doc": "Resolve API key to (agent_id, role)."
           }
         ],
-        "lines": 101
+        "lines": 102
       },
       "src/screenbox/server.py": {
         "layer": "server",
@@ -3681,11 +3736,11 @@
         "functions": [
           {
             "name": "main",
-            "line": 162,
+            "line": 165,
             "doc": ""
           }
         ],
-        "lines": 196
+        "lines": 201
       },
       "src/screenbox/session_gc.py": {
         "layer": "core",
@@ -3755,7 +3810,7 @@
             "doc": "Register all MCP tools on the FastMCP instance."
           }
         ],
-        "lines": 58
+        "lines": 106
       },
       "src/screenbox/tools/batch.py": {
         "layer": "tools",
@@ -3911,11 +3966,11 @@
         "functions": [
           {
             "name": "register",
-            "line": 21,
+            "line": 22,
             "doc": ""
           }
         ],
-        "lines": 837
+        "lines": 902
       },
       "src/screenbox/tools/screenshot.py": {
         "layer": "tools",
@@ -4690,7 +4745,7 @@
             "type": "Optional[str]"
           }
         ],
-        "source": "src/screenbox/tools/manage.py:216"
+        "source": "src/screenbox/tools/manage.py:222"
       },
       {
         "name": "desktop_screenshot",
@@ -5550,7 +5605,7 @@
               "type": "Optional[str]"
             }
           ],
-          "source": "src/screenbox/tools/manage.py:216"
+          "source": "src/screenbox/tools/manage.py:222"
         }
       ],
       "screenshot": [
@@ -5707,199 +5762,283 @@
         "path": "/api/desktop/list",
         "method": "GET",
         "handler": "api_desktop_list",
-        "description": "Per-desktop resource stats via cgroup files inside containers."
+        "description": "Admin: list all desktops with state, ports, owner lock and assignment."
+      },
+      {
+        "path": "/api/desktop/status",
+        "method": "GET",
+        "handler": "api_desktop_status",
+        "description": "Admin: state and ports of one desktop (?id=)."
+      },
+      {
+        "path": "/api/desktop/stats",
+        "method": "GET",
+        "handler": "api_desktop_stats",
+        "description": "Admin: memory, CPU and disk use of every running desktop, read from its cgroup."
       },
       {
         "path": "/api/desktop/create",
         "method": "POST",
         "handler": "api_desktop_create",
-        "description": "Admin = API token auth (existing SCREENBOX_API_TOKEN)."
+        "description": "Admin: create and start a desktop (id, label, url, resolution, image, profile)."
+      },
+      {
+        "path": "/api/desktop/destroy",
+        "method": "POST",
+        "handler": "api_desktop_destroy",
+        "description": "Admin: destroy a desktop; snapshots it first unless auto_snapshot is false."
+      },
+      {
+        "path": "/api/desktop/delete-data",
+        "method": "POST",
+        "handler": "api_desktop_delete_data",
+        "description": "Admin: delete the saved data of a desktop (its folder and home volume); use after destroy."
+      },
+      {
+        "path": "/api/desktop/control",
+        "method": "POST",
+        "handler": "api_desktop_control",
+        "description": "Admin: pause, resume, stop or start a desktop."
+      },
+      {
+        "path": "/api/desktop/overlay",
+        "method": "POST",
+        "handler": "api_desktop_overlay",
+        "description": "Admin: turn the on-screen cursor, click dots and trail overlay on or off."
+      },
+      {
+        "path": "/api/desktop/record",
+        "method": "GET, POST",
+        "handler": "api_desktop_record",
+        "description": "Admin: GET recording status (?id=); POST start or stop a screen recording."
+      },
+      {
+        "path": "/api/desktop/recordings",
+        "method": "GET",
+        "handler": "api_desktop_recordings",
+        "description": "Admin: list the MP4 recordings of a desktop (?id=)."
+      },
+      {
+        "path": "/api/desktop/screenshot",
+        "method": "GET",
+        "handler": "api_desktop_screenshot",
+        "description": "Admin: JPEG screenshot of a desktop (?id=)."
+      },
+      {
+        "path": "/api/desktop/ip",
+        "method": "GET",
+        "handler": "api_desktop_ip",
+        "description": "Admin: container IP of a desktop on its own network (?id=)."
+      },
+      {
+        "path": "/api/desktop/networks",
+        "method": "GET",
+        "handler": "api_desktop_networks",
+        "description": "Admin: subnets and gateways of the desktop networks."
+      },
+      {
+        "path": "/api/desktop/input",
+        "method": "POST",
+        "handler": "api_desktop_input",
+        "description": "Admin: send mouse or keyboard input (mousemove, click, mousedown, mouseup, type, key, scroll)."
+      },
+      {
+        "path": "/api/health",
+        "method": "GET",
+        "handler": "api_health",
+        "description": "Public: server liveness, desktop count, and whether the desktop image exists."
+      },
+      {
+        "path": "/api/events",
+        "method": "GET",
+        "handler": "api_events",
+        "description": "Admin: server-sent event stream of desktop changes, starting with the current list."
       },
       {
         "path": "/api/agent/register",
         "method": "POST",
         "handler": "api_agent_register",
-        "description": "Admin: register new agent. Returns api_key (shown once)."
+        "description": "Admin: register an agent; returns its api_key once."
       },
       {
         "path": "/api/agent/login",
         "method": "POST",
         "handler": "api_agent_login",
-        "description": "Agent: authenticate with agent_id + api_key. Returns session token."
+        "description": "Public, rate-limited: exchange agent_id + api_key for a session token."
       },
       {
         "path": "/api/agent/logout",
         "method": "POST",
         "handler": "api_agent_logout",
-        "description": "Agent: end session."
+        "description": "Public: end a session (body: session_token)."
       },
       {
         "path": "/api/agent/list",
         "method": "GET",
         "handler": "api_agent_list",
-        "description": "Admin: list all registered agents."
+        "description": "Admin: list registered agents."
       },
       {
         "path": "/api/agent/suspend",
         "method": "POST",
         "handler": "api_agent_suspend",
-        "description": "Admin: suspend agent."
+        "description": "Admin: suspend an agent; its key and sessions stop working."
       },
       {
         "path": "/api/agent/activate",
         "method": "POST",
         "handler": "api_agent_activate",
-        "description": "Admin: re-activate suspended agent."
+        "description": "Admin: re-activate a suspended agent."
       },
       {
         "path": "/api/agent/delete",
         "method": "POST",
         "handler": "api_agent_delete",
-        "description": "Admin: delete agent and all assignments."
+        "description": "Admin: delete an agent and its desktop assignments."
       },
       {
         "path": "/api/agent/reset-key",
         "method": "POST",
         "handler": "api_agent_reset_key",
-        "description": "Admin: generate new API key for agent."
+        "description": "Admin: issue a new api_key for an agent; the old one stops working."
       },
       {
         "path": "/api/sessions",
         "method": "GET",
         "handler": "api_sessions",
-        "description": "Admin or dashboard: list active sessions."
+        "description": "Admin: list active agent sessions."
       },
       {
         "path": "/api/desktop/assign",
         "method": "POST",
         "handler": "api_desktop_assign",
-        "description": "Assign desktop to agent. Agent auth (session_token) or admin."
+        "description": "Admin, or an agent with session_token for itself: assign a desktop to an agent."
       },
       {
         "path": "/api/desktop/unassign",
         "method": "POST",
         "handler": "api_desktop_unassign",
-        "description": "Admin-only: release desktop assignment."
+        "description": "Admin: release a desktop assignment."
       },
       {
         "path": "/api/desktop/assignments",
         "method": "GET",
         "handler": "api_desktop_assignments",
-        "description": "List all desktop assignments. Admin or dashboard."
+        "description": "Admin: list all desktop assignments."
       },
       {
         "path": "/api/desktop/my",
         "method": "POST",
         "handler": "api_desktop_my",
-        "description": "Agent: list my assigned desktops."
+        "description": "Agent (session_token): list the desktops assigned to me."
       },
       {
         "path": "/api/desktop/share",
         "method": "POST",
         "handler": "api_desktop_share_create",
-        "description": "Create share link. Agent (session_token) or admin (Bearer)."
+        "description": "Admin, or an agent for its own desktop: create a view-only share link with a TTL."
       },
       {
         "path": "/api/desktop/share",
         "method": "DELETE",
         "handler": "api_desktop_share_revoke",
-        "description": "Revoke share link. Agent (own) or admin (any)."
+        "description": "Admin (any link) or the agent that created it: revoke a share link."
       },
       {
         "path": "/api/desktop/shares",
         "method": "GET",
         "handler": "api_desktop_shares_list",
-        "description": "Admin: list active share links."
+        "description": "Admin: list active share links, optionally for one desktop."
       },
       {
         "path": "/api/desktop/shares",
         "method": "DELETE",
         "handler": "api_desktop_shares_revoke_all",
-        "description": "Admin: revoke all shares (optionally for a desktop)."
+        "description": "Admin: revoke all share links, or all links of one desktop."
       },
       {
         "path": "/api/desktop/share/validate",
         "method": "GET",
         "handler": "api_desktop_share_validate",
-        "description": "Public: validate share token and get desktop info for viewer."
+        "description": "Public: check a share token and get the shared desktop's state."
       },
       {
         "path": "/api/knowledge",
         "method": "GET",
         "handler": "api_knowledge_list",
-        "description": "List all knowledge entries. ?desktop_id= for per-desktop scope."
+        "description": "Admin: list knowledge entries (global, or ?desktop_id= for one desktop)."
       },
       {
         "path": "/api/knowledge/desktops",
         "method": "GET",
         "handler": "api_knowledge_desktops",
-        "description": "List desktop IDs that have their own knowledge."
+        "description": "Admin: desktops that have knowledge of their own."
       },
       {
         "path": "/api/knowledge/importable",
         "method": "GET",
         "handler": "api_knowledge_importable",
-        "description": "List all knowledge files with their load status (for import UI)."
+        "description": "Admin: knowledge entries for the dashboard's import list."
       },
       {
         "path": "/api/knowledge/import-server",
         "method": "POST",
         "handler": "api_knowledge_import_server",
-        "description": "Import a knowledge file by slug. Body: {slug, kind, mode}."
+        "description": "Admin: count the facts of a stored knowledge entry (dashboard import step)."
       },
       {
         "path": "/api/knowledge/upload",
         "method": "POST",
         "handler": "api_knowledge_upload",
-        "description": "Upload/import a JSON knowledge file. Body: {slug, app, kind, mode, facts}."
+        "description": "Admin: upload facts into a knowledge entry (merge or replace)."
       },
       {
         "path": "/api/knowledge/{slug}",
         "method": "GET",
         "handler": "api_knowledge_get",
-        "description": "Get full knowledge for an app/flow/site slug."
+        "description": "Admin: one knowledge entry with all its facts."
       },
       {
         "path": "/api/knowledge/{slug}/facts",
         "method": "POST",
         "handler": "api_knowledge_add_fact",
-        "description": "Add a fact to a knowledge entry."
+        "description": "Admin: add one fact to a knowledge entry (duplicates are skipped)."
       },
       {
         "path": "/api/knowledge/{slug}",
         "method": "DELETE",
         "handler": "api_knowledge_delete_app",
-        "description": "Delete entire knowledge entry."
+        "description": "Admin: delete a whole knowledge entry."
       },
       {
         "path": "/api/knowledge/{slug}/facts/{index}",
         "method": "DELETE",
         "handler": "api_knowledge_delete_fact",
-        "description": "Delete a single fact by index."
+        "description": "Admin: delete one fact by its index."
       },
       {
         "path": "/api/knowledge/compile",
         "method": "POST",
         "handler": "api_knowledge_compile",
-        "description": "Compile session logs into candidate knowledge facts via LLM."
+        "description": "Admin: turn a desktop's session log into candidate facts with the configured LLM."
       },
       {
         "path": "/api/knowledge/merge",
         "method": "POST",
         "handler": "api_knowledge_merge",
-        "description": "Preview or apply merge of compiled facts into existing knowledge."
+        "description": "Admin: preview or apply merging candidate facts into a knowledge entry."
       },
       {
         "path": "/api/logs/{desktop_id}/recent",
         "method": "GET",
         "handler": "api_logs_recent",
-        "description": "Get recent log entries for a desktop."
+        "description": "Admin: recent action-log entries of a desktop (?limit=, ?after=)."
       },
       {
         "path": "/api/logs/{desktop_id}/download",
         "method": "GET",
         "handler": "api_logs_download",
-        "description": "Download logs as JSONL attachment."
+        "description": "Admin: the action log of a desktop as a JSONL file."
       }
     ]
   },
@@ -5979,6 +6118,18 @@
     {
       "env_var": "SCREENBOX_LLM_KEY",
       "default": "${SCREENBOX_LLM_KEY:-}",
+      "description": "",
+      "source": "docker-compose.yml"
+    },
+    {
+      "env_var": "SCREENBOX_SHARE_BASE_URL",
+      "default": "${SCREENBOX_SHARE_BASE_URL:-}",
+      "description": "",
+      "source": "docker-compose.yml"
+    },
+    {
+      "env_var": "SCREENBOX_DASHBOARD_CONTAINER",
+      "default": "screenbox-dashboard",
       "description": "",
       "source": "docker-compose.yml"
     },

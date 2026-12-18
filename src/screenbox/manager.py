@@ -831,6 +831,9 @@ class DesktopManager:
         if result.returncode == 0:
             log.info("Removed home volume: %s", home_vol)
             deleted = True
+        elif "no such volume" not in (result.stderr or "").lower():
+            # Said nothing before: the proxy refused this call and the volume stayed behind.
+            log.error("Could not remove home volume %s: %s", home_vol, (result.stderr or "").strip())
         # Remove from in-memory desktop list
         if desktop_id in self._desktops:
             del self._desktops[desktop_id]

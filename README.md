@@ -1,5 +1,7 @@
 # Screenbox
 
+[![dklymentiev/screenbox MCP server](https://glama.ai/mcp/servers/dklymentiev/screenbox/badges/score.svg)](https://glama.ai/mcp/servers/dklymentiev/screenbox)
+
 Real desktops for AI agents.
 
 Screenbox gives any MCP-compatible AI agent (Claude, Cursor, Copilot, etc.) its own isolated virtual desktop with a real Chromium browser. Your agents see, click, type, and navigate -- just like a human would. You watch them work via RDP or VNC. You take control when they need help.
@@ -549,3 +551,4 @@ Copyright (C) 2026 Dmytro Klymentiev. Licensed under AGPL-3.0 -- see [LICENSE](L
 ## Links
 
 - Website: [screenbox.dev](https://screenbox.dev)
+- Glama listing: [glama.ai/mcp/servers/dklymentiev/screenbox](https://glama.ai/mcp/servers/dklymentiev/screenbox) -- browse the tools, see the quality score, try the server in the MCP Inspector

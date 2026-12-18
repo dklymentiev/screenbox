@@ -57,15 +57,19 @@ def _manager(tmp_path, network="screenbox_screenbox"):
     with patch("subprocess.run", return_value=MagicMock(returncode=0, stdout="", stderr="")), \
          patch.object(DesktopManager, "_start_sync_loop"):
         m = DesktopManager(config)
-    env = {"SCREENBOX_DOCKER_NETWORK": network} if network else {}
+    # The compose setup: the server runs in a container and names the shared data volume.
+    env = {"SCREENBOX_DATA_VOLUME": "screenbox_screenbox-data"}
+    if network:
+        env["SCREENBOX_DOCKER_NETWORK"] = network
     return m, env
 
 
 def _create(m, env, docker, did="work-1"):
     with patch.dict(os.environ, env, clear=False), patch("subprocess.run", docker), \
          patch.object(DesktopManager, "wait_ready", return_value=True, create=True):
-        if not env:
-            os.environ.pop("SCREENBOX_DOCKER_NETWORK", None)
+        for key in ("SCREENBOX_DOCKER_NETWORK", "SCREENBOX_DATA_VOLUME"):
+            if key not in env:
+                os.environ.pop(key, None)
         m.create(did)
     return docker.find("docker", "create")[0]
 
@@ -89,6 +93,19 @@ def test_desktop_mounts_only_its_own_data(tmp_path):
     mounts = [create[i + 1] for i, a in enumerate(create) if a == "--mount"]
     assert mounts == ["type=volume,src=screenbox_screenbox-data,dst=/data/screenbox/desktops/work-1,"
                       "volume-subpath=desktops/work-1"]
+    assert not any(a.endswith(":/data/screenbox") for a in create)
+
+
+def test_pip_install_mounts_only_the_desktops_own_host_folder(tmp_path):
+    # pip install: the server runs on the host, no compose volume exists, the dossier is on disk.
+    m, env = _manager(tmp_path, network=None)
+    env.pop("SCREENBOX_DATA_VOLUME")
+    real_exists = os.path.exists
+    with patch("os.path.exists", lambda p: False if p == "/.dockerenv" else real_exists(p)):
+        create = _create(m, env, FakeDocker(api="1.52"))
+    assert "--mount" not in create
+    own = os.path.abspath(os.path.join(m.config.base_dir, "desktops", "work-1"))
+    assert f"{own}:/data/screenbox/desktops/work-1" in create
     assert not any(a.endswith(":/data/screenbox") for a in create)
 
 

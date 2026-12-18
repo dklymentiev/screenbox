@@ -3,7 +3,10 @@
 ## 0.17.1 -- Install without building
 
 - **Prebuilt images.** Each release publishes the desktop, MCP server, dashboard and socket proxy images to GHCR (`ghcr.io/dklymentiev/screenbox-*`). `setup.sh` and `setup.ps1` pull the images of the checked-out release; `--build` (`-Build`) builds them from source as before. `docker-compose.yml` names the images with `SCREENBOX_VERSION`, defaulting to this release.
-- **`pip install screenbox-mcp` works.** The package is published to PyPI on each release, so the stdio setup in the README no longer fails at its first step.
+- **`pip install screenbox-mcp` works.** The package is published to PyPI on each release, and the stdio setup it serves was fixed end to end (it had never created a desktop):
+  - a server running on the host mounts only the desktop's own folder from `~/.screenbox` instead of looking for the compose data volume;
+  - the local stdio client gets its agent record, so assigning the new desktop to it no longer fails on the foreign key.
+- **Desktop image built from a checkout with a strict umask** (0027) had unreadable helper scripts: no browser extension, page reads failed. The image now makes its copied files readable.
 - **Official MCP Registry.** `server.json` describes the server as `io.github.dklymentiev/screenbox`; the release workflow publishes it.
 - **LICENSE is the plain AGPL-3.0 text**, so GitHub and package catalogs recognize the license. The copyright line moved to the README.
 - **README:** a shorter start (setup, then client setup for Claude Code, Cursor and VS Code, with the token in a header), and a VS Code section in `docs/mcp-compatibility.md`. The platform line now says what is tested: Linux; macOS and Windows through the setup scripts, amd64 images.

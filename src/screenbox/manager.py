@@ -614,6 +614,9 @@ class DesktopManager:
 
         # Shared data volume (same volume as MCP -- profiles, recordings, knowledge)
         data_volume = os.environ.get("SCREENBOX_DATA_VOLUME", "screenbox_screenbox-data")
+        # pip install: this server runs on the host and the dossiers live in its base_dir, not in a
+        # volume. Compose always names the volume, and a server in a container has no host path.
+        on_host = not os.environ.get("SCREENBOX_DATA_VOLUME") and not os.path.exists("/.dockerenv")
 
         # Prepare desktop dossier: profile, meta, recordings dir
         dossier_dir = os.path.join(self.config.base_dir, "desktops", desktop_id)
@@ -655,7 +658,9 @@ class DesktopManager:
             net_args = ["--network", self._ensure_desktop_network(desktop_id)]
         # Only this desktop's own folder of the data volume (profile, recordings, knowledge):
         # the whole volume holds the registry and every other desktop's files.
-        if self._volume_subpath_supported():
+        if on_host:
+            data_mount = ["-v", f"{os.path.abspath(dossier_dir)}:/data/screenbox/desktops/{desktop_id}"]
+        elif self._volume_subpath_supported():
             data_mount = ["--mount", f"type=volume,src={data_volume},dst=/data/screenbox/desktops/{desktop_id},"
                                      f"volume-subpath=desktops/{desktop_id}"]
         elif self.config.get("unsafe_full_data_mount", False):

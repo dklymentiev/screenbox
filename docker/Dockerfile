@@ -146,9 +146,11 @@ RUN chmod +x /home/screenbox/Desktop/*.desktop /opt/screenbox/defaults/*.desktop
 # System scripts -> /opt/screenbox/bin/ (keep home dir clean)
 COPY ws-bridge.py setup-extension.py click-indicator.py grid-overlay.py vision-watch.py entrypoint.sh start-chrome.sh close-chrome.sh open-chrome.sh /opt/screenbox/bin/
 # Root-owned: entrypoint.sh runs as root on every start, so a user-owned copy made any shell in
-# the desktop root after the next restart.
+# the desktop root after the next restart. Everything copied is made readable whatever the umask
+# of the checkout it was built from (0027 left ws-bridge.py unreadable: no browser extension).
 RUN chmod 755 /opt/screenbox/bin/entrypoint.sh /opt/screenbox/bin/start-chrome.sh /opt/screenbox/bin/close-chrome.sh /opt/screenbox/bin/open-chrome.sh && \
-    chown -R root:root /opt/screenbox/bin && chmod -R go-w /opt/screenbox/bin
+    chown -R root:root /opt/screenbox/bin && chmod -R go-w /opt/screenbox/bin && \
+    chmod -R a+rX /opt/screenbox /usr/share/themes/Screenbox
 
 WORKDIR /home/screenbox
 

@@ -64,6 +64,10 @@ if _transport == "stdio" and ADMIN_KEY:
     set_identity("admin", "admin")
     log.info("stdio transport: auto-authenticated as admin (SCREENBOX_ADMIN_KEY set)")
 elif _transport == "stdio" and AGENT_ID != "unknown":
+    # Desktops it creates are assigned to it, and an assignment refers to an agent row: without
+    # one every create failed on the foreign key. stdio has no login, so the key is never used.
+    if AGENT_ID not in {a["id"] for a in registry.list_agents()}:
+        registry.register_agent(AGENT_ID, "local stdio client")
     set_identity(AGENT_ID, "agent")
     log.info("stdio transport: identity set to %s", AGENT_ID)
 SESSION_ID: str = _gen_session_id()
